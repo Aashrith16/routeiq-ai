@@ -117,7 +117,12 @@ class Database:
             if routing.get("cache_status") in {"exact_hit", "semantic_hit"}:
                 data.update(responding_model=routing["cached_responding_model"], input_tokens=0,
                             output_tokens=0, total_tokens=0)
-            routing.setdefault("attempt_count", data.pop("historical_attempts"))
+            history = data.pop("historical_attempts")
+            routing.setdefault("attempt_count", history)
+            if history == 1 and "live_total_tokens" not in routing:
+                for field in ("input_tokens", "output_tokens", "total_tokens"):
+                    routing.setdefault(f"live_{field}", data[field])
+                routing.setdefault("live_token_totals_complete", data["total_tokens"] is not None)
             records.append(RequestRecord.model_validate(data | routing))
         return records
 

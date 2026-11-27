@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ChevronDown, Copy, MessageSquare, PanelRightClose, PanelRightOpen, Play, Settings2, Square, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, MessageSquare, Play, Settings2, Square, Trash2 } from "lucide-react";
 import Markdown from "react-markdown";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useResource } from "../lib/resource";
-import { Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms } from "../components";
+import { cacheNames, Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms, number } from "../components";
 import type { ChatPayload, ChatResponse } from "../types";
 
 export default function Playground() {
@@ -21,7 +21,7 @@ export default function Playground() {
   const [error, setError] = useState<ApiError>();
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState("");
-  const [inspector, setInspector] = useState(true);
+  const [inspector, setInspector] = useState(false);
   const [copied, setCopied] = useState(false);
   const active = useRef<AbortController | null>(null);
   const router = useResource(api.router);
@@ -85,10 +85,10 @@ export default function Playground() {
   return <>
     <PageTitle title="Playground" description="Run a prompt and inspect the gateway’s routing and inference decisions.">
       <button className="button" onClick={() => setInspector(!inspector)} aria-expanded={inspector}>
-        {inspector ? <PanelRightClose size={16}/> : <PanelRightOpen size={16}/>} Inspector
+        {inspector ? <ChevronUp size={16}/> : <ChevronDown size={16}/>} Inspector
       </button>
     </PageTitle>
-    <div className={"playground-grid " + (!inspector ? "inspector-closed" : "")}>
+    <div className="playground-grid surface">
       <section className="surface prompt-workspace">
         <form onSubmit={submit}>
           <PanelHeading title="Request" action={
@@ -116,7 +116,7 @@ export default function Playground() {
             </div>
             <label className="prompt-label" htmlFor="prompt">Prompt</label>
             <textarea id="prompt" placeholder="Enter a prompt for the model…" value={prompt} onChange={event => setPrompt(event.target.value)}
-              maxLength={8000} required spellCheck={false} rows={6}/>
+              maxLength={8000} required spellCheck={false} rows={5}/>
             <details className="advanced">
               <summary><Settings2 size={15}/> Advanced settings <ChevronDown size={15} className="summary-chevron"/></summary>
               <div className="advanced-grid">
@@ -142,7 +142,8 @@ export default function Playground() {
             </div>
           </div>
         </form>
-        <div className="response-workspace">
+      </section>
+        <section className="response-workspace">
           <PanelHeading title="Response" action={result && <button className="button" onClick={copy}><Copy size={14}/> {copied ? "Copied" : "Copy"}</button>}/>
           {notice && <p className="workspace-notice" role="status">{notice}</p>}
           {error && <div className="response-body"><Notice message={error.message}/>
@@ -157,13 +158,18 @@ export default function Playground() {
               img: ({alt}) => <span>{alt}</span>,
             }}>{result.response}</Markdown></div>
           </div>}
-        </div>
-      </section>
-      {inspector && <aside className="surface inspector" aria-label="Inference inspector">
+        </section>
+    </div>
+    {result && <div className="surface metrics result-strip" aria-label="Inference result summary">
+      <div><span>Selected model</span><strong>{modelName(result.selected_model)}</strong></div>
+      <div><span>Gateway latency</span><strong>{ms(result.latency_ms)}</strong></div>
+      <div><span>New tokens</span><strong>{number(result.live_total_tokens)}{result.live_token_totals_complete === false ? " · Partial" : ""}</strong></div>
+      <div><span>Cache outcome</span><strong>{cacheNames[result.cache_status]}</strong></div>
+    </div>}
+      {inspector && <aside className="surface inspector playground-inspector" aria-label="Inference inspector">
         <PanelHeading title="Inference inspector" action={result && <Link className="quiet-link" to={"/traces?request=" + result.request_id}>Open trace</Link>}/>
         {result ? <RequestDetails row={result}/> : <div className="inspector-placeholder"><MessageSquare size={20}/>
           <p>Routing, cache, timing, and token details appear after a request completes.</p></div>}
       </aside>}
-    </div>
   </>;
 }

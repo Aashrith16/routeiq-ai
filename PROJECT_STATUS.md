@@ -1,5 +1,15 @@
 # Project status
 
+## Mocha Signature Edition · Frontend refinement
+
+- Reworked all six views around an original RouteIQ glyph, a deep mocha sidebar, platinum typography, lavender navigation and actions, and compact technical surfaces. Normal status dots and outlined diamond indicators use shape and text to communicate success and errors. Primary and muted platinum measure 12.04:1 and 6.46:1 on dark mocha. The primary button pair measures 11.94:1.
+- The desktop Playground places the editor and generated response together, with a result strip and expandable inspector. Overview uses interval summaries for sparse activity and a static pipeline map. Cache statistics present human-readable expiry and a real lookup distribution. Traces highlight the selected request. Benchmark Lab adds labeled markers, nearby-point tooltips, and collapsible classifier comparisons. System Health retains actual service, model, and router checks.
+- Older single-attempt traces recover recorded tokens on read when their historical request metadata predates the new-token fields. Records with multiple attempts and no explicit aggregate remain unavailable. The router, thresholds, inference providers, cache rules, and datasets were preserved.
+- Edge smoke verified manual and experimental ML inference, real responses, clipboard, selected trace, cache default and miss/hit, invalidation dialog cancellation, benchmark values, error recovery, and keyboard navigation. All six pages fit 1920, 1440, 1280, 768, and 390 px. The browser used the already-running loopback services. Its limited inference requests are visible in that gateway's history. The historical token read change is covered by isolated tests and takes effect after restarting FastAPI.
+- TypeScript and the Vite 7.3.8 production build passed. All 34 backend tests passed, including the 33 existing tests and a regression case for historical token recovery.
+
+Actual captures: [Overview](data/mocha/screenshots/overview-desktop.png), [Playground](data/mocha/screenshots/playground-desktop.png), [Routing & Traces](data/mocha/screenshots/routing-traces.png), [Semantic Cache](data/mocha/screenshots/semantic-cache.png), [Benchmark Lab](data/mocha/screenshots/benchmark-lab.png), [System Health](data/mocha/screenshots/system-health.png), and [mobile Playground](data/mocha/screenshots/playground-mobile.png). Captures reflect the local gateway and are ignored by Git.
+
 ## Day 4 · Local frontend workspace
 
 Built all six pages with React, TypeScript, Vite, Tailwind, Recharts, and Lucide. The Obsidian & Platinum workspace uses bundled Geist and JetBrains Mono, a geometric RouteIQ mark, a collapsible sidebar, and narrow-screen navigation. Overview and Benchmark Lab load their chart code on demand. The Playground exposes fixed 3B, experimental ML, Day 2 reference when available, and manual model selection.

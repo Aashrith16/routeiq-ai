@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Activity, ChartNoAxesCombined, Database, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Waypoints } from "lucide-react";
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./lib/api";
@@ -23,6 +23,7 @@ function Shell() {
   const [mobile, setMobile] = useState(false);
   const health = useResource(api.health);
   const {pathname} = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   const page = navigation.find(item => item.path === pathname);
   return <div className={"shell " + (collapsed ? "collapsed " : "") + (mobile ? "mobile-open" : "")}>
     <a className="skip-link" href="#content">Skip to content</a>

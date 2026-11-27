@@ -1,7 +1,9 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -25,7 +27,7 @@ class FrontendAPI(unittest.TestCase):
         def generate(model, _):
             if model == MODELS[0]:
                 raise ProviderError("invalid_response", "Invalid response", 502)
-            return "verified result", Telemetry(responding_model=model, input_tokens=4, output_tokens=2)
+            return "verified result", Telemetry(responding_model=model, input_tokens=4, output_tokens=2, total_tokens=6)
         provider = SimpleNamespace(installed=lambda: set(MODELS), chat=generate, close=lambda: None)
         return TestClient(create_app(self.settings, lambda _: provider))
 
@@ -54,6 +56,24 @@ class FrontendAPI(unittest.TestCase):
             self.assertEqual(cache["ttl_seconds"], self.settings.cache_ttl)
             self.assertTrue(cache["exact_ready"])
             self.assertFalse(cache["semantic_ready"])
+
+    def test_legacy_token_recovery_requires_a_single_attempt(self):
+        with self.client() as client:
+            identifiers = []
+            for model in (MODELS[1], MODELS[0]):
+                reply = client.post("/api/v1/chat", json={"model": model, "prompt": "legacy", "fallback": True})
+                self.assertEqual(reply.status_code, 200)
+                identifiers.append(reply.json()["request_id"])
+            with closing(sqlite3.connect(self.settings.database)) as db, db:
+                db.execute("UPDATE requests SET routing_json=NULL")
+            single, multiple = [
+                client.get(f"/api/v1/metrics/requests/{identifier}").json()["request"]
+                for identifier in identifiers
+            ]
+            self.assertEqual((single["live_input_tokens"], single["live_output_tokens"], single["live_total_tokens"]),
+                             (4, 2, 6))
+            self.assertTrue(single["live_token_totals_complete"])
+            self.assertIsNone(multiple["live_total_tokens"])
 
     def test_reports_aggregate_without_exposing_rows(self):
         path = self.root / "pilot-results.jsonl"

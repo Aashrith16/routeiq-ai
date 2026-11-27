@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { api } from "../lib/api";
 import { useResource } from "../lib/resource";
+import Architecture from "../Architecture";
 import { Empty, Loading, Metric, Notice, PageTitle, PanelHeading, Refresh, RequestTable, Status,
   modelName, ms, number, percent } from "../components";
 
@@ -51,21 +52,28 @@ export default function Overview() {
         <section className="surface trend">
           <PanelHeading title="Request activity" detail="Latest 100 live requests · grouped in five-minute intervals"
             action={<Activity size={17} className="muted"/>}/>
-          {points.length ? <>
+          {points.length > 2 ? <>
             <div className="chart-legend"><span><i/>Mean request latency</span><span><i className="dashed"/>Requests</span></div>
             <div className="chart-area" aria-label="Live request activity by five-minute interval">
               <ResponsiveContainer width="100%" height="100%"><LineChart data={points} margin={{top: 8, right: 4, left: 3, bottom: 0}}>
-                <CartesianGrid stroke="#2A2A2A" vertical={false} strokeDasharray="3 5"/>
-                <XAxis dataKey="timestamp" tickFormatter={tick} tick={{fill:"#A1A1A1", fontSize:12}} minTickGap={30} axisLine={false} tickLine={false}/>
-                <YAxis yAxisId="latency" tickFormatter={value => number(value)} width={43} tick={{fill:"#A1A1A1", fontSize:12}} axisLine={false} tickLine={false}/>
-                <YAxis yAxisId="count" orientation="right" allowDecimals={false} width={25} tick={{fill:"#A1A1A1", fontSize:12}} axisLine={false} tickLine={false}/>
-                <Tooltip labelFormatter={value => tick(Number(value))} contentStyle={{background:"#191919",borderColor:"#2A2A2A",borderRadius:6}}
+                <CartesianGrid stroke="var(--line)" vertical={false} strokeDasharray="3 5"/>
+                <XAxis dataKey="timestamp" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={tick}
+                  tick={{fill:"var(--muted)", fontSize:12}} minTickGap={30} axisLine={false} tickLine={false}/>
+                <YAxis yAxisId="latency" tickFormatter={value => number(value)} width={43} tick={{fill:"var(--muted)", fontSize:12}} axisLine={false} tickLine={false}/>
+                <YAxis yAxisId="count" orientation="right" allowDecimals={false} width={25} tick={{fill:"var(--muted)", fontSize:12}} axisLine={false} tickLine={false}/>
+                <Tooltip labelFormatter={value => tick(Number(value))} contentStyle={{background:"var(--panel)",borderColor:"var(--line)",borderRadius:6}}
+                  itemStyle={{color:"var(--text)"}} labelStyle={{color:"var(--muted)"}} cursor={{stroke:"var(--mocha-soft)"}}
                   formatter={(value, name) => [name === "Latency" ? ms(Number(value)) : number(Number(value)), String(name)]}/>
-                <Line yAxisId="latency" name="Latency" type="linear" dataKey="latency" stroke="#F5F5F5" strokeWidth={2} dot={{r:3, fill:"#F5F5F5"}} isAnimationActive={false}/>
-                <Line yAxisId="count" name="Requests" type="linear" dataKey="count" stroke="#A1A1A1" strokeDasharray="5 4" dot={{r:3, fill:"#191919"}} isAnimationActive={false}/>
+                <Line yAxisId="latency" name="Latency" type="linear" dataKey="latency" stroke="var(--accent)" strokeWidth={2} dot={{r:3, fill:"var(--accent)"}} isAnimationActive={false}/>
+                <Line yAxisId="count" name="Requests" type="linear" dataKey="count" stroke="var(--muted)" strokeDasharray="5 4" dot={{r:3, fill:"var(--panel)"}} isAnimationActive={false}/>
               </LineChart></ResponsiveContainer>
             </div>
-          </> : <Empty kind="activity" title="No request activity yet"><Link to="/playground">Run an inference in Playground</Link> to populate this chart.</Empty>}
+          </> : points.length ? <div className="activity-snapshots">{[...points].reverse().map(point =>
+            <div className="activity-snapshot" key={point.timestamp}>
+              <span className="muted">{tick(point.timestamp)}</span>
+              <strong>{number(point.count)} {point.count === 1 ? "request" : "requests"}</strong>
+              <span className="mono">{ms(point.latency)} mean latency</span>
+            </div>)}</div> : <Empty kind="activity" title="No request activity yet"><Link to="/playground">Run an inference in Playground</Link> to populate this chart.</Empty>}
         </section>
         <section className="surface utilization">
           <PanelHeading title="Model utilization" detail="Share of recorded inference attempts"/>
@@ -81,6 +89,7 @@ export default function Overview() {
           </div>
         </section>
       </div>
+      <Architecture/>
       <section className="surface"><PanelHeading title="Recent requests" detail="Live application history"
         action={<Link className="button" to="/traces">View routing traces</Link>}/>
         <RequestTable rows={data.rows.slice(0, 6)} compact/>

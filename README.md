@@ -6,6 +6,8 @@ The FastAPI gateway provides manual Qwen selection, an experimental supervised r
 
 ## Frontend workspace
 
+Mocha Signature Edition uses deep mocha `#211713` for the canvas, dark mocha `#30221D` for panels, medium mocha `#49342D` and soft mocha `#685048` for structure, platinum `#E5E4E2` and muted platinum `#AAA8A6` for text, and lavender `#DCD0ED` / `#B7A7CB` for emphasis. Geist and JetBrains Mono are bundled.
+
 Start the backend in a PowerShell terminal using the setup block below. In a second terminal at the repository root:
 
 ```powershell
@@ -18,8 +20,8 @@ npm.cmd --prefix frontend run dev
 
 Open [RouteIQ](http://127.0.0.1:5173/) while the backend runs on [127.0.0.1:8000](http://127.0.0.1:8000/docs). Vite serves React and TypeScript on loopback and proxies same-origin API calls to FastAPI. To verify or serve the production build, run `npm.cmd --prefix frontend run build` and `npm.cmd --prefix frontend run preview`. The loopback preview runs at [127.0.0.1:4173](http://127.0.0.1:4173/).
 
-- **Overview** shows application request counts, successful gateway latency, new tokens, cache outcomes, model utilization, and recent requests.
-- **Playground** defaults to fixed 3B and provides separate experimental ML and manual Qwen choices. The inspector shows actual routing, token, cache, and timing metadata. Markdown is rendered without raw HTML. Stop waiting cancels the browser request. Ollama may still finish a submitted generation.
+- **Overview** shows application request counts, successful gateway latency, new tokens, cache outcomes, model utilization, recent requests, and a static gateway architecture map. Sparse intervals are displayed as measured observations.
+- **Playground** defaults to fixed 3B and provides separate experimental ML and manual Qwen choices. A split desktop workspace keeps the prompt and response together, with a compact result strip and expandable inspector. Markdown is rendered without raw HTML. Stop waiting cancels the browser request. Ollama may still finish a submitted generation.
 - **Routing & traces** provides pagination, filters on the current page, and ordered attempt timing from SQLite.
 - **Semantic cache** shows actual settings and lookup activity. Configure `ROUTEIQ_CACHE_ADMIN_TOKEN` privately in the backend environment to authorize cache invalidation. Enter the token in the local confirmation dialog. The browser holds it in memory while the dialog is open.
 - **Benchmark lab** reads allowlisted Day 1–3 artifacts, with separate pilot, validation replay, and live probe views. Day 5 results are pending.
@@ -27,7 +29,7 @@ Open [RouteIQ](http://127.0.0.1:5173/) while the backend runs on [127.0.0.1:8000
 
 `GET /api/v1/metrics/requests/{request_id}` returns the request and its ordered attempts without prompt or response text. `GET /api/v1/benchmarks` exposes fixed report summaries without filesystem selectors or raw questions. The health and cache responses include SQLite readiness, gateway version, cache capabilities, and expiry settings. Live overview metrics come from the request database. Benchmark rows come from separate artifacts.
 
-Day 4 verification passed the production build, 33 backend tests, and installed Edge checks at 1440px and 390px. The [project status](PROJECT_STATUS.md) links actual QA screenshots and lists verified flows.
+The [project status](PROJECT_STATUS.md) links actual Mocha Signature Edition screenshots and lists the verified flows and viewport sizes.
 
 ## Setup on Windows
 

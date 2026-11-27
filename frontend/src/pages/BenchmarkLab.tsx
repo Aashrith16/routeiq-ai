@@ -13,7 +13,7 @@ function policyName(name: string) {
   if (name.startsWith("fixed_qwen")) return "Fixed " + modelName(name.slice(6)).replace("Qwen ", "");
   return names[name] ?? (name.startsWith("qwen2.5:") ? modelName(name) : name.replaceAll("_", " "));
 }
-const shades = ["#F5F5F5", "#A1A1A1", "#636363"];
+const shades = ["var(--text)", "var(--muted)", "var(--mocha-soft)"];
 const modelOrder = ["qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"];
 
 function ComparisonTable({run}: {run: Benchmark}) {
@@ -22,7 +22,7 @@ function ComparisonTable({run}: {run: Benchmark}) {
     <table><thead><tr><th>{live ? "Probe" : "Policy"}</th>{live ? <th>Condition</th> : <th className="numeric">Answer accuracy</th>}
       <th className="numeric">{live ? "Client wall" : "Model latency"}</th>
       {live && <th className="numeric">Model load</th>}<th className="numeric">Samples</th></tr></thead>
-      <tbody>{run.rows.map(row => <tr key={row.name}><td className="comparison-name">{policyName(row.name)}</td>
+      <tbody>{run.rows.map(row => <tr key={row.name} className={row.name === "refined_ml" || row.name === "ml" ? "selected-row" : undefined}><td className="comparison-name">{policyName(row.name)}</td>
         {live ? <td>{row.condition ?? "—"}</td> : <td className="numeric mono">{percent(row.accuracy)}</td>}
         <td className="numeric mono">{ms(row.latency_ms)}</td>{live && <td className="numeric mono">{ms(row.load_ms)}</td>}
         <td className="numeric mono">{number(row.samples)}</td></tr>)}</tbody></table>
@@ -31,7 +31,7 @@ function ComparisonTable({run}: {run: Benchmark}) {
 
 function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: string}) {
   const data = rows.filter(row => row.accuracy != null && row.latency_ms != null).map(row => ({
-    name: policyName(row.name), latency: row.latency_ms!, accuracy: row.accuracy! * 100,
+    id: row.name, name: policyName(row.name), latency: row.latency_ms!, accuracy: row.accuracy! * 100,
   }));
   if (!data.length) return null;
   const lower = Math.max(0, Math.floor((Math.min(...data.map(row => row.accuracy)) - 5) / 5) * 5);
@@ -40,16 +40,29 @@ function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: strin
     <PanelHeading title="Speed and quality" detail={latencyLabel + " against answer accuracy"}/>
     <div className="chart-area scatter-area" aria-label="Latency versus answer accuracy scatter plot">
       <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{top:12,right:18,bottom:18,left:8}}>
-        <CartesianGrid stroke="#2A2A2A" strokeDasharray="3 5"/>
-        <XAxis type="number" dataKey="latency" name="Latency" unit=" ms" tick={{fill:"#A1A1A1",fontSize:12}} axisLine={false} tickLine={false}/>
+        <CartesianGrid stroke="var(--line)" strokeDasharray="3 5"/>
+        <XAxis type="number" dataKey="latency" name="Latency" unit=" ms" tick={{fill:"var(--muted)",fontSize:12}} axisLine={false} tickLine={false}/>
         <YAxis type="number" dataKey="accuracy" name="Accuracy" unit="%" domain={[lower,upper]} width={47}
-          tick={{fill:"#A1A1A1",fontSize:12}} axisLine={false} tickLine={false}/>
-        <Tooltip content={({active,payload}) => {
+          tick={{fill:"var(--muted)",fontSize:12}} axisLine={false} tickLine={false}/>
+        <Tooltip cursor={{stroke:"var(--mocha-soft)"}} content={({active,payload}) => {
           const point = payload?.[0]?.payload as (typeof data)[number] | undefined;
-          return active && point ? <div className="chart-tooltip"><strong>{point.name}</strong>
-            <div>{number(point.accuracy,1)}% · {ms(point.latency)}</div></div> : null;
+          return active && point ? <div className="chart-tooltip">{data.filter(row =>
+            Math.abs(row.latency - point.latency) < 80 && Math.abs(row.accuracy - point.accuracy) < 2.5
+          ).map(row => <div key={row.id}><strong>{row.name}</strong>
+            <div>{number(row.accuracy,1)}% · {ms(row.latency)}</div></div>)}</div> : null;
         }}/>
-        <Scatter data={data} fill="#F5F5F5" isAnimationActive={false}/>
+        <Scatter data={data} fill="var(--text)" isAnimationActive={false} shape={point => {
+          const {cx, cy, payload} = point as {cx: number; cy: number; payload:(typeof data)[number]};
+          const experimental = payload.id === "refined_ml" || payload.id === "ml";
+          const fixed = payload.id.startsWith("qwen") || payload.id.startsWith("fixed_");
+          const label = experimental ? payload.name : payload.id.endsWith(":3b") ? "3B baseline" : "";
+          return <g>{experimental
+            ? <path d={`M ${cx} ${cy-6} l 6 6 -6 6 -6 -6 Z`} fill="var(--accent)"/>
+            : <circle cx={cx} cy={cy} r={5} fill={fixed ? "var(--text)" : "var(--mocha-soft)"} stroke={fixed ? "none" : "var(--muted)"}/>}
+            {label && <text className="scatter-label" x={cx} y={cy - 12} textAnchor="middle"
+              fill={experimental ? "var(--accent)" : "var(--text)"} fontSize={11}>{label}</text>}
+          </g>;
+        }}/>
       </ScatterChart></ResponsiveContainer>
     </div>
   </section>;
@@ -81,7 +94,8 @@ function ClassifierPanel({run}: {run: Benchmark}) {
   if (!item) return null;
   const max = Math.max(1,...item.confusion.flat());
   return <>
-    <section className="surface">
+    <details className="surface classifier-disclosure">
+      <summary>Classifier comparisons <span className="muted">{run.classifiers.length} recorded configurations</span></summary>
       <PanelHeading title="Classifier evaluation" detail="Predicting the model-relative complexity label"/>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Classifier metrics">
         <table><thead><tr><th>Classifier</th><th className="numeric">Accuracy</th><th className="numeric">Macro F1</th>
@@ -90,16 +104,17 @@ function ClassifierPanel({run}: {run: Benchmark}) {
             <td className="numeric mono">{percent(model.accuracy)}</td><td className="numeric mono">{number(model.macro_f1,3)}</td>
             <td className="numeric mono">{number(model.weighted_f1,3)}</td></tr>)}</tbody></table>
       </div>
-    </section>
+    </details>
     <section className="surface matrix-panel">
-      <PanelHeading title="Confusion matrix" detail="Actual classes in rows and predicted classes in columns"
+      <PanelHeading title="Confusion matrix" detail={percent(item.accuracy) + " accuracy · " + number(item.macro_f1, 3)
+        + " macro F1 · Actual classes in rows"}
         action={<select aria-label="Confusion matrix classifier" value={selected} onChange={event => setSelected(event.target.value)}>
           {run.classifiers.map(model => <option key={model.name}>{model.name}</option>)}</select>}/>
       <div className="table-wrap matrix-wrap" tabIndex={0} role="region" aria-label="Confusion matrix">
         <table><thead><tr><th>Actual / predicted</th>{run.labels.map(label => <th key={label} className="numeric">{label}</th>)}</tr></thead>
           <tbody>{run.labels.map((label,i) => <tr key={label}><th scope="row">{label}</th>
             {(item.confusion[i] ?? []).map((count,j) => <td className="numeric mono" key={j}
-              style={{backgroundColor:"rgba(245,245,245," + (count / max * .21) + ")"}}>{count}</td>)}</tr>)}</tbody></table>
+              style={{backgroundColor:"color-mix(in srgb, var(--accent) " + (count / max * 24) + "%, var(--panel))"}}>{count}</td>)}</tr>)}</tbody></table>
       </div>
     </section>
   </>;

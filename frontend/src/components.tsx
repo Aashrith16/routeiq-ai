@@ -49,13 +49,13 @@ export function PanelHeading({title, detail, action}: {title: string; detail?: s
 export function Metric({label, value, detail}: {label: string; value: ReactNode; detail: string}) {
   return <div className="metric"><div className="metric-label">{label}</div><strong>{value}</strong><div className="muted">{detail}</div></div>;
 }
-export function RequestTable({rows, compact = false}: {rows: RequestRecord[]; compact?: boolean}) {
+export function RequestTable({rows, compact = false, selected}: {rows: RequestRecord[]; compact?: boolean; selected?: string | null}) {
   if (!rows.length) return <Empty title="No matching requests">Try clearing your filters or run an inference in the playground.</Empty>;
   return <div className="table-wrap" tabIndex={0} role="region" aria-label="Request history"><table>
     <thead><tr><th>Request</th><th>Time</th><th>Strategy</th>{!compact && <th>Selected</th>}
       <th>Responded</th><th>Status</th><th className="numeric">Latency</th><th className="numeric">New tokens</th><th>Cache</th></tr></thead>
-    <tbody>{rows.map(row => <tr key={row.request_id}>
-      <td><Link className="mono row-link" title={row.request_id} to={"/traces?request=" + encodeURIComponent(row.request_id)}>
+    <tbody>{rows.map(row => <tr key={row.request_id} className={selected === row.request_id ? "selected-row" : undefined}>
+      <td><Link className="mono row-link" aria-current={selected === row.request_id ? "true" : undefined} title={row.request_id} to={"/traces?request=" + encodeURIComponent(row.request_id)}>
         {row.request_id.slice(0, 8)}<ChevronRight size={12}/></Link></td>
       <td className="nowrap muted">{date(row.timestamp)}</td><td className="nowrap">{strategies[row.routing_strategy]}</td>
       {!compact && <td className="nowrap">{modelName(row.selected_model)}</td>}
@@ -72,6 +72,10 @@ function Details({items}: {items: [string, ReactNode][]}) {
     <dt>{key}</dt><dd>{value == null || value === "" ? unknown : value}</dd>
   </div>)}</dl>;
 }
+function DetailGroup({title, children}: {title: string; children: ReactNode}) {
+  return <details className="inspector-group"><summary>{title}</summary>{children}</details>;
+}
+
 export function RequestDetails({row}: {row: RequestRecord}) {
   const confidence = row.router_confidence == null ? unknown :
     percent(row.router_confidence) + (row.confidence_calibration === "none" ? " · Uncalibrated"
@@ -79,27 +83,27 @@ export function RequestDetails({row}: {row: RequestRecord}) {
   return <>
     {isHit(row.cache_status) && <div className="callout"><CircleCheck size={16}/> Cached response. No new model inference occurred.</div>}
     {row.error_message && <Notice message={row.error_message}/>}
-    <section className="inspector-group"><h3>Routing</h3><Details items={[
+    <DetailGroup title="Routing"><Details items={[
       ["Requested model", modelName(row.requested_model)], ["Strategy", strategies[row.routing_strategy]],
       ["Predicted complexity", row.predicted_complexity], ["Classifier confidence", confidence],
       ["Initially selected", modelName(row.selected_model)], ["Responding model", modelName(row.responding_model)],
       ["Routing duration", ms(row.routing_duration_ms)], ["Attempts", number(row.attempt_count)],
-    ]}/>{row.routing_explanation && <p className="muted route-explanation">{row.routing_explanation}</p>}</section>
-    <section className="inspector-group"><h3>Timing and tokens</h3><Details items={[
+    ]}/>{row.routing_explanation && <p className="muted route-explanation">{row.routing_explanation}</p>}</DetailGroup>
+    <DetailGroup title="Timing and tokens"><Details items={[
       ["Gateway request latency", ms(row.latency_ms)], ["Model load", ms(row.load_ms)],
       ["Prompt evaluation", ms(row.prompt_eval_ms)], ["Generation", ms(row.generation_ms)],
       ["Generation throughput", row.tokens_per_second == null ? unknown : number(row.tokens_per_second, 1) + " tok/s"],
       ["Final attempt input", number(row.input_tokens)], ["Final attempt output", number(row.output_tokens)],
       ["New tokens across attempts", number(row.live_total_tokens) + (row.live_token_totals_complete === false ? " · Partial" : "")],
       ["Original cached tokens", number(row.cached_original_tokens)],
-    ]}/></section>
-    <section className="inspector-group"><h3>Cache</h3><Details items={[
+    ]}/></DetailGroup>
+    <DetailGroup title="Cache"><Details items={[
       ["Outcome", cacheNames[row.cache_status]], ["Semantic similarity", number(row.cache_similarity, 3)],
       ["Lookup duration", ms(row.cache_lookup_ms)], ["Embedding duration", ms(row.embedding_duration_ms)],
-    ]}/></section>
-    {!!(row.escalation_reasons.length || row.fallback_reasons.length) && <section className="inspector-group">
-      <h3>Delivery controls</h3><Details items={[
+    ]}/></DetailGroup>
+    {!!(row.escalation_reasons.length || row.fallback_reasons.length) && <DetailGroup title="Delivery controls">
+      <Details items={[
         ["Quality escalation", row.escalation_reasons.join(" · ")], ["Operational fallback", row.fallback_reasons.join(" · ")],
-      ]}/></section>}
+      ]}/></DetailGroup>}
   </>;
 }

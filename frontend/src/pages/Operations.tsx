@@ -62,7 +62,7 @@ export function TracesPage() {
           <option value="">All strategies</option>{Object.entries(strategies).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
-      {list.error ? <Notice message={list.error} retry={list.refresh}/> : list.loading ? <Loading/> : <RequestTable rows={rows}/>}
+      {list.error ? <Notice message={list.error} retry={list.refresh}/> : list.loading ? <Loading/> : <RequestTable rows={rows} selected={requestId}/>}
       <div className="pagination"><span>Page {page + 1}{list.data ? " · " + rows.length + " shown" : ""}</span>
         <button className="button" disabled={page === 0 || list.loading} onClick={() => setPage(page - 1)}>Previous</button>
         <button className="button" disabled={list.data?.length !== pageSize || list.loading} onClick={() => setPage(page + 1)}>Next</button></div>
@@ -125,11 +125,23 @@ export function CachePage() {
           <div><span>Exact matching</span><Status ok={stats.exact_ready}>{stats.exact_ready ? "Ready" : "Unavailable"}</Status></div>
           <div><span>Semantic matching</span><Status ok={stats.semantic_ready}>{stats.semantic_ready ? "Ready" : "Unavailable"}</Status></div>
           <div><span>Similarity threshold</span><strong className="mono">{number(stats.similarity_threshold, 3)}</strong></div>
-          <div><span>Expiry</span><strong className="mono">{number(stats.ttl_seconds)} s</strong></div>
+          <div><span>Expiry</span><strong>{stats.ttl_seconds % 3600 === 0
+            ? number(stats.ttl_seconds / 3600) + (stats.ttl_seconds === 3600 ? " hour" : " hours")
+            : stats.ttl_seconds % 60 === 0 ? number(stats.ttl_seconds / 60) + " min" : number(stats.ttl_seconds) + " s"}</strong>
+            <small className="mono muted">{number(stats.ttl_seconds)} seconds</small></div>
           <div><span>Avoided inference calls</span><strong className="mono">{number(hits)}</strong></div>
         </div>
         <p className="section-note">Reuse is limited to compatible public definitions. Semantic similarity alone does not establish answer equivalence.</p>
       </section>
+      {!!hits && stats.misses > 0 && <section className="surface reuse-mix">
+        <PanelHeading title="Lookup outcomes" detail="Eligible lookups recorded by the gateway"/>
+        <div className="reuse-track" role="img" aria-label={hits + (hits === 1 ? " hit" : " hits") + " and "
+          + stats.misses + (stats.misses === 1 ? " miss" : " misses")}>
+          <span style={{width: percent(hits / (hits + stats.misses))}}/>
+        </div>
+        <div className="reuse-labels"><span>{number(hits)} {hits === 1 ? "hit" : "hits"}</span>
+          <span>{number(stats.misses)} {stats.misses === 1 ? "miss" : "misses"}</span></div>
+      </section>}
       <section className="surface"><PanelHeading title="Recent lookups" detail="Cache activity within the latest 100 live requests"/>
         {resource.data?.rows.length ? <div className="table-wrap" role="region" aria-label="Recent cache lookups" tabIndex={0}><table>
           <thead><tr><th>Request</th><th>Time</th><th>Outcome</th><th className="numeric">Lookup</th><th className="numeric">Similarity</th></tr></thead>
@@ -180,7 +192,8 @@ export function HealthPage() {
         </dl></section>
       <section className="surface"><PanelHeading title="Router artifact" detail="Local supervised model"/>
         <dl className="system-list">
-          <div><dt>Status</dt><dd><Status ok={data.router?.status === "ready"}>{data.router?.status ?? "Unavailable"}</Status></dd></div>
+          <div><dt>Status</dt><dd><Status ok={data.router?.status === "ready"}>{data.router?.status === "ready" ? "Ready"
+            : data.router?.status === "untrained" ? "Untrained" : data.router?.status === "invalid" ? "Invalid" : "Unavailable"}</Status></dd></div>
           <div><dt>Algorithm</dt><dd>{data.router?.algorithm ?? unknown}</dd></div>
           <div><dt>Version</dt><dd className="mono">{data.router?.model_version ?? data.router?.artifact_version ?? unknown}</dd></div>
           <div><dt>Training samples</dt><dd className="mono">{number(data.router?.training_samples)}</dd></div>
