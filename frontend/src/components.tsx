@@ -55,14 +55,14 @@ export function RequestTable({rows, compact = false, selected}: {rows: RequestRe
     <thead><tr><th>Request</th><th>Time</th><th>Strategy</th>{!compact && <th>Selected</th>}
       <th>Responded</th><th>Status</th><th className="numeric">Latency</th><th className="numeric">New tokens</th><th>Cache</th></tr></thead>
     <tbody>{rows.map(row => <tr key={row.request_id} className={selected === row.request_id ? "selected-row" : undefined}>
-      <td><Link className="mono row-link" aria-current={selected === row.request_id ? "true" : undefined} title={row.request_id} to={"/traces?request=" + encodeURIComponent(row.request_id)}>
+      <td><Link className="tabular row-link" aria-current={selected === row.request_id ? "true" : undefined} title={row.request_id} to={"/traces?request=" + encodeURIComponent(row.request_id)}>
         {row.request_id.slice(0, 8)}<ChevronRight size={12}/></Link></td>
       <td className="nowrap muted">{date(row.timestamp)}</td><td className="nowrap">{strategies[row.routing_strategy]}</td>
       {!compact && <td className="nowrap">{modelName(row.selected_model)}</td>}
       <td className="nowrap">{modelName(row.responding_model)}</td>
       <td><Status ok={row.status === "success"}>{row.status === "success" ? "Success" : "Failed"}</Status></td>
-      <td className="numeric mono">{ms(row.latency_ms)}</td>
-      <td className="numeric mono">{number(row.live_total_tokens)}{row.live_token_totals_complete === false ? "*" : ""}</td>
+      <td className="numeric tabular">{ms(row.latency_ms)}</td>
+      <td className="numeric tabular">{number(row.live_total_tokens)}{row.live_token_totals_complete === false ? "*" : ""}</td>
       <td className="nowrap">{cacheNames[row.cache_status]}</td>
     </tr>)}</tbody></table></div>;
 }

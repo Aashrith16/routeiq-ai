@@ -13,7 +13,7 @@ function policyName(name: string) {
   if (name.startsWith("fixed_qwen")) return "Fixed " + modelName(name.slice(6)).replace("Qwen ", "");
   return names[name] ?? (name.startsWith("qwen2.5:") ? modelName(name) : name.replaceAll("_", " "));
 }
-const shades = ["var(--text)", "var(--muted)", "var(--mocha-soft)"];
+const shades = ["var(--text)", "var(--muted)", "var(--chrome-dark)"];
 const modelOrder = ["qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"];
 
 function ComparisonTable({run}: {run: Benchmark}) {
@@ -23,9 +23,9 @@ function ComparisonTable({run}: {run: Benchmark}) {
       <th className="numeric">{live ? "Client wall" : "Model latency"}</th>
       {live && <th className="numeric">Model load</th>}<th className="numeric">Samples</th></tr></thead>
       <tbody>{run.rows.map(row => <tr key={row.name} className={row.name === "refined_ml" || row.name === "ml" ? "selected-row" : undefined}><td className="comparison-name">{policyName(row.name)}</td>
-        {live ? <td>{row.condition ?? "—"}</td> : <td className="numeric mono">{percent(row.accuracy)}</td>}
-        <td className="numeric mono">{ms(row.latency_ms)}</td>{live && <td className="numeric mono">{ms(row.load_ms)}</td>}
-        <td className="numeric mono">{number(row.samples)}</td></tr>)}</tbody></table>
+        {live ? <td>{row.condition ?? "—"}</td> : <td className="numeric tabular">{percent(row.accuracy)}</td>}
+        <td className="numeric tabular">{ms(row.latency_ms)}</td>{live && <td className="numeric tabular">{ms(row.load_ms)}</td>}
+        <td className="numeric tabular">{number(row.samples)}</td></tr>)}</tbody></table>
   </div>;
 }
 
@@ -44,7 +44,7 @@ function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: strin
         <XAxis type="number" dataKey="latency" name="Latency" unit=" ms" tick={{fill:"var(--muted)",fontSize:12}} axisLine={false} tickLine={false}/>
         <YAxis type="number" dataKey="accuracy" name="Accuracy" unit="%" domain={[lower,upper]} width={47}
           tick={{fill:"var(--muted)",fontSize:12}} axisLine={false} tickLine={false}/>
-        <Tooltip cursor={{stroke:"var(--mocha-soft)"}} content={({active,payload}) => {
+        <Tooltip cursor={{stroke:"var(--chrome-dark)"}} content={({active,payload}) => {
           const point = payload?.[0]?.payload as (typeof data)[number] | undefined;
           return active && point ? <div className="chart-tooltip">{data.filter(row =>
             Math.abs(row.latency - point.latency) < 80 && Math.abs(row.accuracy - point.accuracy) < 2.5
@@ -58,7 +58,7 @@ function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: strin
           const label = experimental ? payload.name : payload.id.endsWith(":3b") ? "3B baseline" : "";
           return <g>{experimental
             ? <path d={`M ${cx} ${cy-6} l 6 6 -6 6 -6 -6 Z`} fill="var(--accent)"/>
-            : <circle cx={cx} cy={cy} r={5} fill={fixed ? "var(--text)" : "var(--mocha-soft)"} stroke={fixed ? "none" : "var(--muted)"}/>}
+            : <circle cx={cx} cy={cy} r={5} fill={fixed ? "var(--text)" : "var(--chrome-dark)"} stroke={fixed ? "none" : "var(--muted)"}/>}
             {label && <text className="scatter-label" x={cx} y={cy - 12} textAnchor="middle"
               fill={experimental ? "var(--accent)" : "var(--text)"} fontSize={11}>{label}</text>}
           </g>;
@@ -76,7 +76,7 @@ function Distributions({rows}: {rows: Comparison[]}) {
       {visible.map(row => {
         const total = Object.values(row.selections).reduce((sum, count) => sum + count, 0);
         return <div key={row.name}><div className="bar-label"><span>{policyName(row.name)}</span>
-          <span className="mono muted">{modelOrder.map(model => row.selections[model] ?? 0).join(" / ")}</span></div>
+          <span className="tabular muted">{modelOrder.map(model => row.selections[model] ?? 0).join(" / ")}</span></div>
           <div className="bar-track stacked" aria-label={modelOrder.map(model => modelName(model) + " " + (row.selections[model] ?? 0)).join(", ")}>
             {modelOrder.map((model,i) => <span key={model} style={{width: total ? ((row.selections[model] ?? 0) / total * 100) + "%" : "0%",
               background: shades[i]}}/>)}</div>
@@ -101,8 +101,8 @@ function ClassifierPanel({run}: {run: Benchmark}) {
         <table><thead><tr><th>Classifier</th><th className="numeric">Accuracy</th><th className="numeric">Macro F1</th>
           <th className="numeric">Weighted F1</th></tr></thead>
           <tbody>{run.classifiers.map(model => <tr key={model.name}><td>{model.name}</td>
-            <td className="numeric mono">{percent(model.accuracy)}</td><td className="numeric mono">{number(model.macro_f1,3)}</td>
-            <td className="numeric mono">{number(model.weighted_f1,3)}</td></tr>)}</tbody></table>
+            <td className="numeric tabular">{percent(model.accuracy)}</td><td className="numeric tabular">{number(model.macro_f1,3)}</td>
+            <td className="numeric tabular">{number(model.weighted_f1,3)}</td></tr>)}</tbody></table>
       </div>
     </details>
     <section className="surface matrix-panel">
@@ -113,7 +113,7 @@ function ClassifierPanel({run}: {run: Benchmark}) {
       <div className="table-wrap matrix-wrap" tabIndex={0} role="region" aria-label="Confusion matrix">
         <table><thead><tr><th>Actual / predicted</th>{run.labels.map(label => <th key={label} className="numeric">{label}</th>)}</tr></thead>
           <tbody>{run.labels.map((label,i) => <tr key={label}><th scope="row">{label}</th>
-            {(item.confusion[i] ?? []).map((count,j) => <td className="numeric mono" key={j}
+            {(item.confusion[i] ?? []).map((count,j) => <td className="numeric tabular" key={j}
               style={{backgroundColor:"color-mix(in srgb, var(--accent) " + (count / max * 24) + "%, var(--panel))"}}>{count}</td>)}</tr>)}</tbody></table>
       </div>
     </section>

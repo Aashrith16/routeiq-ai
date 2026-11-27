@@ -62,7 +62,7 @@ export default function Overview() {
                 <YAxis yAxisId="latency" tickFormatter={value => number(value)} width={43} tick={{fill:"var(--muted)", fontSize:12}} axisLine={false} tickLine={false}/>
                 <YAxis yAxisId="count" orientation="right" allowDecimals={false} width={25} tick={{fill:"var(--muted)", fontSize:12}} axisLine={false} tickLine={false}/>
                 <Tooltip labelFormatter={value => tick(Number(value))} contentStyle={{background:"var(--panel)",borderColor:"var(--line)",borderRadius:6}}
-                  itemStyle={{color:"var(--text)"}} labelStyle={{color:"var(--muted)"}} cursor={{stroke:"var(--mocha-soft)"}}
+                  itemStyle={{color:"var(--text)"}} labelStyle={{color:"var(--muted)"}} cursor={{stroke:"var(--chrome-dark)"}}
                   formatter={(value, name) => [name === "Latency" ? ms(Number(value)) : number(Number(value)), String(name)]}/>
                 <Line yAxisId="latency" name="Latency" type="linear" dataKey="latency" stroke="var(--accent)" strokeWidth={2} dot={{r:3, fill:"var(--accent)"}} isAnimationActive={false}/>
                 <Line yAxisId="count" name="Requests" type="linear" dataKey="count" stroke="var(--muted)" strokeDasharray="5 4" dot={{r:3, fill:"var(--panel)"}} isAnimationActive={false}/>
@@ -72,7 +72,7 @@ export default function Overview() {
             <div className="activity-snapshot" key={point.timestamp}>
               <span className="muted">{tick(point.timestamp)}</span>
               <strong>{number(point.count)} {point.count === 1 ? "request" : "requests"}</strong>
-              <span className="mono">{ms(point.latency)} mean latency</span>
+              <span className="tabular">{ms(point.latency)} mean latency</span>
             </div>)}</div> : <Empty kind="activity" title="No request activity yet"><Link to="/playground">Run an inference in Playground</Link> to populate this chart.</Empty>}
         </section>
         <section className="surface utilization">
@@ -80,7 +80,7 @@ export default function Overview() {
           {data.models.length ? <div className="model-bars">{data.models.map(item => {
             const fraction = item.attempts / data.summary.attempts;
             return <div key={item.model}><div className="bar-label"><span>{modelName(item.model)}</span>
-              <span className="mono muted">{number(item.attempts)} · {percent(fraction)}</span></div>
+              <span className="tabular muted">{number(item.attempts)} · {percent(fraction)}</span></div>
               <div className="bar-track"><span style={{width: percent(fraction)}}/></div></div>;
           })}</div> : <Empty title="No model attempts">Attempt counts will appear after inference.</Empty>}
           <div className="readiness"><div><strong>System readiness</strong><Link className="quiet-link" to="/system">View system</Link></div>

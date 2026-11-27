@@ -20,7 +20,7 @@ function NativeTimings({attempt}: {attempt: Attempt}) {
     <div className="native-timing-bar" aria-hidden="true">{stages.map(stage =>
       <span key={stage.tone} className={stage.tone} style={{width: percent(Math.max(0, stage.value ?? 0) / total)}}/>)}</div>
     <div className="attempt-data" aria-label="Measured model phases">{stages.map(stage =>
-      <span key={stage.tone}>{stage.name} <span className="mono">{ms(stage.value)}</span></span>)}</div>
+      <span key={stage.tone}>{stage.name} <span className="tabular">{ms(stage.value)}</span></span>)}</div>
   </div>;
 }
 
@@ -31,14 +31,14 @@ function AttemptHistory({trace}: {trace: Trace}) {
   return <section className="attempt-section">
     <PanelHeading title="Model attempt sequence" detail="Positions use recorded start times. Bars show measured attempt durations."/>
     {trace.attempts.length ? <div className="attempt-list">
-      <div className="attempt-scale mono muted"><span>Request start</span><span>{ms(maxTime)}</span></div>
+      <div className="attempt-scale tabular muted"><span>Request start</span><span>{ms(maxTime)}</span></div>
       {trace.attempts.map((item, i) => <div className="attempt-item" key={i}>
         <div className="attempt-head"><strong>{i + 1}. {modelName(item.model)}</strong>
           <Status ok={item.status === "success"}>{item.status === "success" ? "Success" : "Failed"}</Status></div>
         <div className="attempt-track" aria-label={modelName(item.model) + " measured start and duration"}>
           <div style={{left: (durations[i] / maxTime * 100) + "%", width: (item.latency_ms / maxTime * 100) + "%"}}/>
         </div>
-        <div className="attempt-data"><span className="mono">{ms(item.latency_ms)} wall</span>
+        <div className="attempt-data"><span className="tabular">{ms(item.latency_ms)} wall</span>
           <span>{number(item.total_tokens)} tokens</span></div>
         <NativeTimings attempt={item}/>
         {item.error_message && <p className="muted">{item.error_message}</p>}
@@ -140,12 +140,12 @@ export function CachePage() {
         <div className="policy-grid">
           <div><span>Exact matching</span><Status ok={stats.exact_ready}>{stats.exact_ready ? "Ready" : "Unavailable"}</Status></div>
           <div><span>Semantic matching</span><Status ok={stats.semantic_ready}>{stats.semantic_ready ? "Ready" : "Unavailable"}</Status></div>
-          <div><span>Similarity threshold</span><strong className="mono">{number(stats.similarity_threshold, 3)}</strong></div>
+          <div><span>Similarity threshold</span><strong className="tabular">{number(stats.similarity_threshold, 3)}</strong></div>
           <div><span>Expiry</span><strong>{stats.ttl_seconds % 3600 === 0
             ? number(stats.ttl_seconds / 3600) + (stats.ttl_seconds === 3600 ? " hour" : " hours")
             : stats.ttl_seconds % 60 === 0 ? number(stats.ttl_seconds / 60) + " min" : number(stats.ttl_seconds) + " s"}</strong>
-            <small className="mono muted">{number(stats.ttl_seconds)} seconds</small></div>
-          <div><span>Avoided inference calls</span><strong className="mono">{number(hits)}</strong></div>
+            <small className="tabular muted">{number(stats.ttl_seconds)} seconds</small></div>
+          <div><span>Avoided inference calls</span><strong className="tabular">{number(hits)}</strong></div>
         </div>
         <p className="section-note">Reuse is limited to compatible public definitions. Semantic similarity alone does not establish answer equivalence.</p>
       </section>
@@ -161,9 +161,9 @@ export function CachePage() {
       <section className="surface"><PanelHeading title="Recent lookups" detail="Cache activity within the latest 100 live requests"/>
         {resource.data?.rows.length ? <div className="table-wrap" role="region" aria-label="Recent cache lookups" tabIndex={0}><table>
           <thead><tr><th>Request</th><th>Time</th><th>Outcome</th><th className="numeric">Lookup</th><th className="numeric">Similarity</th></tr></thead>
-          <tbody>{resource.data.rows.map(row => <tr key={row.request_id}><td><Link className="mono" to={"/traces?request=" + row.request_id}>{row.request_id.slice(0,8)}</Link></td>
+          <tbody>{resource.data.rows.map(row => <tr key={row.request_id}><td><Link className="tabular" to={"/traces?request=" + row.request_id}>{row.request_id.slice(0,8)}</Link></td>
             <td className="nowrap">{date(row.timestamp)}</td><td>{cacheNames[row.cache_status]}</td>
-            <td className="numeric mono">{ms(row.cache_lookup_ms)}</td><td className="numeric mono">{number(row.cache_similarity, 3)}</td></tr>)}</tbody>
+            <td className="numeric tabular">{ms(row.cache_lookup_ms)}</td><td className="numeric tabular">{number(row.cache_similarity, 3)}</td></tr>)}</tbody>
         </table></div> : <Empty title="No cache lookups yet" kind="cache">Enable caching for a public definition prompt to record a lookup.</Empty>}
       </section>
     </>}
@@ -204,20 +204,20 @@ export function HealthPage() {
           <div><dt>Ollama</dt><dd><Status ok={!!(data.health || data.models)}>{data.health || data.models ? "Connected" : "Unavailable"}</Status></dd></div>
           <div><dt>SQLite</dt><dd><Status ok={!!data.summary}>{data.summary ? "Connected" : "Unavailable"}</Status></dd></div>
           <div><dt>Semantic cache</dt><dd><Status ok={data.cache?.semantic_ready}>{data.cache?.semantic_ready ? "Ready" : "Unavailable"}</Status></dd></div>
-          <div><dt>Gateway version</dt><dd className="mono">{data.health?.version ?? unknown}</dd></div>
+          <div><dt>Gateway version</dt><dd className="tabular">{data.health?.version ?? unknown}</dd></div>
         </dl></section>
       <section className="surface"><PanelHeading title="Router artifact" detail="Local supervised model"/>
         <dl className="system-list">
           <div><dt>Status</dt><dd><Status ok={data.router?.status === "ready"}>{data.router?.status === "ready" ? "Ready"
             : data.router?.status === "untrained" ? "Untrained" : data.router?.status === "invalid" ? "Invalid" : "Unavailable"}</Status></dd></div>
           <div><dt>Algorithm</dt><dd>{data.router?.algorithm ?? unknown}</dd></div>
-          <div><dt>Version</dt><dd className="mono">{data.router?.model_version ?? data.router?.artifact_version ?? unknown}</dd></div>
-          <div><dt>Training samples</dt><dd className="mono">{number(data.router?.training_samples)}</dd></div>
+          <div><dt>Version</dt><dd className="tabular">{data.router?.model_version ?? data.router?.artifact_version ?? unknown}</dd></div>
+          <div><dt>Training samples</dt><dd className="tabular">{number(data.router?.training_samples)}</dd></div>
           <div><dt>Confidence calibration</dt><dd>{data.router?.calibration === "none" ? "Uncalibrated" : data.router?.calibration ?? unknown}</dd></div>
         </dl></section>
       <section className="surface system-models"><PanelHeading title="Model availability" detail="Configured Qwen models reported by Ollama"/>
         {data.models?.length ? <dl className="system-list">{data.models.map(model => <div key={model.name}>
-          <dt>{modelName(model.name)} <span className="muted mono">{model.name}</span></dt>
+          <dt>{modelName(model.name)} <span className="muted tabular">{model.name}</span></dt>
           <dd><Status ok={model.available}>{model.available ? "Installed" : "Unavailable"}</Status></dd>
         </div>)}</dl> : <Empty title="Model list unavailable">Check the Ollama connection and refresh.</Empty>}
       </section>

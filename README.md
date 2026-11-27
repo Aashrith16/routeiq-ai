@@ -6,7 +6,7 @@ The FastAPI gateway provides manual Qwen selection, an experimental supervised r
 
 ## Frontend workspace
 
-Mocha Glass Edition uses deep mocha `#211713` for the canvas, dark mocha `#30221D` for panels, medium mocha `#49342D` and soft mocha `#685048` for structure, platinum `#E5E4E2` and muted platinum `#AAA8A6` for text, and lavender `#DCD0ED` / `#B7A7CB` for emphasis. Geist and JetBrains Mono are bundled. Frosting is limited to the shell, selected analytics panels, and the inference toolbar. Tables and generated responses use opaque mocha.
+RouteIQ Obsidian Chrome Edition pairs Deep Obsidian `#08080A` and Obsidian Black `#0B0B0D` with Charcoal Black `#18181B` and Graphite `#29292D` surfaces. Dark Chrome `#77777C`, Muted Chrome `#A1A1A6`, Chrome Silver `#C0C0C0`, and Light Chrome `#E8E8EC` provide structure, text, and emphasis. The variable Inter font is bundled locally with the stack `"Inter", Arial, sans-serif`. Measurements use tabular numerals and fenced programming code uses monospace. The smoked-glass sidebar, topbar, and selected panels use 14 px, 12 px, and 18 px blur respectively. Generated responses and tables use opaque surfaces. Local Edge captures are linked in the [project status](PROJECT_STATUS.md#obsidian-chrome-edition).
 
 Start the backend in a PowerShell terminal using the setup block below. In a second terminal at the repository root:
 

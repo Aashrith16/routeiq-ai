@@ -68,7 +68,7 @@ function Shell() {
         <button ref={mobileToggle} className="mobile-toggle icon-button" aria-label="Toggle navigation" aria-controls="workspace-sidebar"
           aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={18}/></button>
         <span className="muted">Workspace</span><span className="path-divider">/</span><span>{page?.label}</span>
-      </div><span className="topbar-instance mono"><span className="topbar-local-dot"/> LOCAL INSTANCE</span></div>
+      </div><span className="topbar-instance tabular"><span className="topbar-local-dot"/> LOCAL INSTANCE</span></div>
       <main id="content" className="content"><Suspense fallback={<Loading/>}><Outlet/></Suspense></main>
     </div>
   </div>;

@@ -121,7 +121,7 @@ export default function Playground() {
       </div>}
       <section className="prompt-workspace">
         <form id="inference-form" onSubmit={submit}>
-          <PanelHeading title="Request" action={<span className="mono prompt-count">{prompt.length.toLocaleString()} / 8,000</span>}/>
+          <PanelHeading title="Request" action={<span className="tabular prompt-count">{prompt.length.toLocaleString()} / 8,000</span>}/>
           <div className="play-form">
             <textarea id="prompt" aria-label="Prompt" placeholder="Enter a prompt for the model…" value={prompt} onChange={event => setPrompt(event.target.value)}
               maxLength={8000} required spellCheck={false} rows={4}/>
@@ -156,7 +156,7 @@ export default function Playground() {
           {!running && !result && !error && <Empty title="No response yet" kind="activity">Run a prompt to see the generated response here.</Empty>}
           {result && <div className="response-body">
             <div className="response-meta"><Status ok>Complete</Status>
-              <span className="mono muted">Round trip {ms(wall)}</span></div>
+              <span className="tabular muted">Round trip {ms(wall)}</span></div>
             <div className="markdown"><Markdown skipHtml components={{
               a: ({children, href}) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
               img: ({alt}) => <span>{alt}</span>,

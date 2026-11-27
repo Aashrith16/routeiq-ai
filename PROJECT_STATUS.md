@@ -1,5 +1,16 @@
 # Project status
 
+## Obsidian Chrome Edition
+
+- All six pages use the eight Obsidian and Chrome tones documented in the README. Operational states and chart series use labels, shapes, line patterns, and grayscale contrast. The sidebar and topbar use 80% and 83% Deep Obsidian with 14 px and 12 px blur. Selected analytics panels and the Playground toolbar use 76% Charcoal Black with 18 px blur. Glass borders use 19% Chrome Silver.
+- A local variable Inter font covers the interface, including chart labels and technical metadata. Measurements use tabular figures. Fenced code blocks use monospace. The split-pane Playground retains Fixed 3B as its default and identifies Experimental ML separately.
+- All 34 backend tests, TypeScript checks, and the Vite 7.3.8 production build passed. An isolated Edge session verified manual and Experimental ML inference, clipboard, trace details, exact-cache miss and hit, authenticated invalidation, retry after disconnection, recorded benchmarks, mobile navigation, and reduced motion. All six pages fit at 1920, 1440, 1280, 768, and 390 px.
+- Sampled glass text contrast ranged from 6.74:1 to 16.38:1. The chrome primary action measured 10.81:1. A 25-frame Edge scroll sample recorded 6.1 ms median and 6.2 ms p95. These measurements cover one local Edge configuration and representative surfaces.
+
+Edge captures show isolated live development records and existing evaluation summaries. [Overview](data/obsidian-chrome/screenshots/overview-desktop.png), [Playground](data/obsidian-chrome/screenshots/playground-desktop.png), [Routing & Traces](data/obsidian-chrome/screenshots/routing-traces.png), [Semantic Cache](data/obsidian-chrome/screenshots/semantic-cache.png), [Benchmark Lab](data/obsidian-chrome/screenshots/benchmark-lab.png), [System Health](data/obsidian-chrome/screenshots/system-health.png), and [mobile Playground](data/obsidian-chrome/screenshots/playground-mobile.png). The captures are Git-ignored.
+
+Day 5 held-out evaluation remains pending.
+
 ## Mocha Glass Edition · Final frontend refinement
 
 - The interface keeps the approved mocha, platinum, and lavender palette. The frosted sidebar uses 80% deep mocha and 14 px blur, the topbar uses 83% deep mocha and 12 px blur, and selected analytics surfaces and the inference toolbar use 76% dark mocha and 18 px blur. Glass borders use 19% platinum. The static mocha background fades into the base canvas, with opaque fallbacks for unsupported blur, reduced transparency, and mobile analytics panels.
