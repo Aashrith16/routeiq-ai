@@ -1,5 +1,31 @@
 # Project status
 
+## Day 4 · Local frontend workspace
+
+Built all six pages with React, TypeScript, Vite, Tailwind, Recharts, and Lucide. The Obsidian & Platinum workspace uses bundled Geist and JetBrains Mono, a geometric RouteIQ mark, a collapsible sidebar, and narrow-screen navigation. Overview and Benchmark Lab load their chart code on demand. The Playground exposes fixed 3B, experimental ML, Day 2 reference when available, and manual model selection.
+
+### API and data boundaries
+
+- Added `GET /api/v1/metrics/requests/{request_id}` for ordered attempt metadata and `GET /api/v1/benchmarks` for fixed, typed artifact summaries. The trace response omits user prompts and generated text. The artifact catalog offers no caller-supplied file path and keeps the held-out run pending.
+- Added SQLite readiness and version to health, cache threshold and expiry to cache stats, and recorded calibration status to new ML request metadata. Existing callers and migrations were verified by the backend suite.
+- Live history, model counts, and cache activity come from SQLite. Benchmark data is separate. Overview latency is stored gateway processing time. Playground also displays the measured browser round trip. The browser Stop waiting action aborts the HTTP wait and Ollama may still complete the inference.
+
+### Verification
+
+- npm installed the frontend dependencies and produced the lockfile. The install reported zero known vulnerabilities. `npm.cmd --prefix frontend run build` passed TypeScript and produced the Vite 7.3.8 production bundle.
+- **33 backend tests passed** in 4.113 seconds, including the original 30 and three new API tests for trace ordering and privacy, cache/health configuration, and benchmark aggregation.
+- Automated Edge checks at 1440px and 390px exercised all six views. The tests verified an empty Overview, live Qwen 1.5B and ML inference, real response rendering and clipboard copy, request search and attempt traces, errors and read retry, and cache miss, hit, cancellation, and authenticated invalidation. The browser used an isolated SQLite database and enabled the GPU guard.
+- Live structured inference recorded a failed Qwen 1.5B attempt followed by a successful Qwen 3B attempt returning `{"status": "ok"}`. The trace displayed both entries. The audited benchmark API and UI matched the 45-question Day 3 cohort and its fixed 3B result of 80% at 1,407.2 ms recorded model latency.
+- The initial in-app preview failed to initialize. Installed Edge supplied browser automation and verified screenshots. The initial narrow resize exposed a chart-layout overflow. The final check verified all six views within 390px and captured both desktop and narrow layouts.
+
+Actual browser captures from the isolated QA database: [Overview desktop](data/day4-qa/screenshots/overview-desktop.png), [Playground desktop](data/day4-qa/screenshots/playground-desktop.png), [routing trace](data/day4-qa/screenshots/routing-trace.png), [Benchmark Lab](data/day4-qa/screenshots/benchmark-lab.png), [Overview mobile](data/day4-qa/screenshots/overview-mobile.png), and [Playground mobile](data/day4-qa/screenshots/playground-mobile.png). These local captures and other generated files are ignored by Git.
+
+The tested dev workspace URL is `http://127.0.0.1:5173/`. Its same-origin Vite proxy sends local API requests to `http://127.0.0.1:8000`. See [README.md](README.md) for startup commands.
+
+### Day 5 next steps
+
+Keep the 150 reserved questions separate from UI smoke data. Evaluate fixed and experimental routing, cache correctness, and escalation overhead on controlled cohorts. Report warm model duration, cold loading, and full client round trip separately.
+
 ## Day 3 · Router refinement and inference optimization
 
 ### Thermal and label audit

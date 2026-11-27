@@ -34,6 +34,7 @@ class RoutingMetadata(BaseModel):
     routing_strategy: Literal["manual", "ml", "fixed_3b", "day2_reference"] = "manual"
     predicted_complexity: Literal["easy", "medium", "hard", "unresolved"] | None = None
     router_confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence_calibration: str | None = None
     selected_model: str | None = None
     routing_explanation: str | None = None
     routing_duration_ms: float | None = Field(default=None, ge=0)
@@ -88,3 +89,8 @@ class AttemptRecord(Telemetry):
 
 class ChatResponse(RequestRecord):
     response: str
+
+
+class RequestTrace(BaseModel):
+    request: RequestRecord
+    attempts: list[AttemptRecord]

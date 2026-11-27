@@ -19,7 +19,8 @@ from .config import DAY2_ARTIFACTS, DAY3_ARTIFACTS, MODELS, Settings
 from .database import Database
 from .generation import account_tokens, generate
 from .inference import OllamaProvider, ProviderError
-from .schemas import ChatRequest, ChatResponse, RequestRecord, RouterInfo, RoutingMetadata, Telemetry
+from .reports import BenchmarkReport, benchmark_reports
+from .schemas import ChatRequest, ChatResponse, RequestRecord, RequestTrace, RouterInfo, RoutingMetadata, Telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         finally:
             app.state.provider.close()
 
-    app = FastAPI(title="RouteIQ AI", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="RouteIQ AI", version="0.4.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def request_context(request, call_next):
@@ -105,8 +106,10 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
     @app.get("/health")
     def health(request: Request):
+        database.check()
         request.app.state.provider.installed()
         return {"status": "ok", "ollama": "connected", "router": request.app.state.router_status,
+                "sqlite": "connected", "version": app.version,
                 "cache": {"exact": True, "semantic": request.app.state.encoder is not None and faiss_module() is not None}}
 
     @app.get("/api/v1/router/info", response_model=RouterInfo)
@@ -160,6 +163,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                         raise ProviderError("routing_failed", "Automatic routing failed", 503) from None
                     routing = RoutingMetadata(
                         routing_strategy=body.strategy, predicted_complexity=label, router_confidence=confidence,
+                        confidence_calibration=router.info.get("calibration"),
                         selected_model=selected_model, routing_explanation=explanation,
                         routing_duration_ms=(perf_counter() - decision_started) * 1000,
                     )
@@ -230,13 +234,26 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     def requests(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
         return database.recent(limit, offset)
 
+    @app.get("/api/v1/metrics/requests/{request_id}", response_model=RequestTrace)
+    def request_trace(request_id: str):
+        trace = database.trace(request_id)
+        if trace is None:
+            raise ProviderError("request_not_found", "Request was not found", 404)
+        return RequestTrace(request=trace[0], attempts=trace[1])
+
+    @app.get("/api/v1/benchmarks", response_model=list[BenchmarkReport])
+    def benchmarks():
+        return benchmark_reports()
+
     @app.get("/api/v1/metrics/models")
     def model_metrics():
         return database.models()
 
     @app.get("/api/v1/cache/stats")
-    def cache_stats():
-        return cache.stats()
+    def cache_stats(request: Request):
+        return cache.stats() | {"similarity_threshold": settings.cache_similarity, "ttl_seconds": settings.cache_ttl,
+                                "exact_ready": True, "semantic_ready": request.app.state.encoder is not None
+                                and faiss_module() is not None}
 
     @app.delete("/api/v1/cache")
     def clear_cache(request: Request):

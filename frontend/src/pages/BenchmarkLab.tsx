@@ -1,0 +1,135 @@
+import { useState } from "react";
+import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+import { api } from "../lib/api";
+import { useResource } from "../lib/resource";
+import { Empty, Loading, Metric, Notice, PageTitle, PanelHeading, modelName, ms, number, percent } from "../components";
+import type { Benchmark, Classifier, Comparison } from "../types";
+
+const names: Record<string, string> = {
+  day2_reference:"Day 2 router", refined_ml:"Refined ML", ml:"Trained router", rule:"Rule-based",
+  random:"Seeded random", oracle:"Offline oracle",
+};
+function policyName(name: string) {
+  if (name.startsWith("fixed_qwen")) return "Fixed " + modelName(name.slice(6)).replace("Qwen ", "");
+  return names[name] ?? (name.startsWith("qwen2.5:") ? modelName(name) : name.replaceAll("_", " "));
+}
+const shades = ["#F5F5F5", "#A1A1A1", "#636363"];
+const modelOrder = ["qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"];
+
+function ComparisonTable({run}: {run: Benchmark}) {
+  const live = run.kind === "live_probe";
+  return <div className="table-wrap" tabIndex={0} role="region" aria-label="Benchmark comparison">
+    <table><thead><tr><th>{live ? "Probe" : "Policy"}</th>{live ? <th>Condition</th> : <th className="numeric">Answer accuracy</th>}
+      <th className="numeric">{live ? "Client wall" : "Model latency"}</th>
+      {live && <th className="numeric">Model load</th>}<th className="numeric">Samples</th></tr></thead>
+      <tbody>{run.rows.map(row => <tr key={row.name}><td className="comparison-name">{policyName(row.name)}</td>
+        {live ? <td>{row.condition ?? "—"}</td> : <td className="numeric mono">{percent(row.accuracy)}</td>}
+        <td className="numeric mono">{ms(row.latency_ms)}</td>{live && <td className="numeric mono">{ms(row.load_ms)}</td>}
+        <td className="numeric mono">{number(row.samples)}</td></tr>)}</tbody></table>
+  </div>;
+}
+
+function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: string}) {
+  const data = rows.filter(row => row.accuracy != null && row.latency_ms != null).map(row => ({
+    name: policyName(row.name), latency: row.latency_ms!, accuracy: row.accuracy! * 100,
+  }));
+  if (!data.length) return null;
+  const lower = Math.max(0, Math.floor((Math.min(...data.map(row => row.accuracy)) - 5) / 5) * 5);
+  const upper = Math.min(100, Math.ceil((Math.max(...data.map(row => row.accuracy)) + 5) / 5) * 5);
+  return <section className="surface">
+    <PanelHeading title="Speed and quality" detail={latencyLabel + " against answer accuracy"}/>
+    <div className="chart-area scatter-area" aria-label="Latency versus answer accuracy scatter plot">
+      <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{top:12,right:18,bottom:18,left:8}}>
+        <CartesianGrid stroke="#2A2A2A" strokeDasharray="3 5"/>
+        <XAxis type="number" dataKey="latency" name="Latency" unit=" ms" tick={{fill:"#A1A1A1",fontSize:12}} axisLine={false} tickLine={false}/>
+        <YAxis type="number" dataKey="accuracy" name="Accuracy" unit="%" domain={[lower,upper]} width={47}
+          tick={{fill:"#A1A1A1",fontSize:12}} axisLine={false} tickLine={false}/>
+        <Tooltip content={({active,payload}) => {
+          const point = payload?.[0]?.payload as (typeof data)[number] | undefined;
+          return active && point ? <div className="chart-tooltip"><strong>{point.name}</strong>
+            <div>{number(point.accuracy,1)}% · {ms(point.latency)}</div></div> : null;
+        }}/>
+        <Scatter data={data} fill="#F5F5F5" isAnimationActive={false}/>
+      </ScatterChart></ResponsiveContainer>
+    </div>
+  </section>;
+}
+
+function Distributions({rows}: {rows: Comparison[]}) {
+  const visible = rows.filter(row => Object.keys(row.selections).length);
+  return <section className="surface distribution">
+    <PanelHeading title="Model selections" detail="Share of evaluated requests by model"/>
+    <div className="model-bars">
+      {visible.map(row => {
+        const total = Object.values(row.selections).reduce((sum, count) => sum + count, 0);
+        return <div key={row.name}><div className="bar-label"><span>{policyName(row.name)}</span>
+          <span className="mono muted">{modelOrder.map(model => row.selections[model] ?? 0).join(" / ")}</span></div>
+          <div className="bar-track stacked" aria-label={modelOrder.map(model => modelName(model) + " " + (row.selections[model] ?? 0)).join(", ")}>
+            {modelOrder.map((model,i) => <span key={model} style={{width: total ? ((row.selections[model] ?? 0) / total * 100) + "%" : "0%",
+              background: shades[i]}}/>)}</div>
+        </div>;
+      })}
+      <div className="distribution-legend">{modelOrder.map((model,i) =>
+        <span key={model}><i style={{background:shades[i]}}/>{modelName(model)}</span>)}</div>
+    </div>
+  </section>;
+}
+
+function ClassifierPanel({run}: {run: Benchmark}) {
+  const [selected, setSelected] = useState(run.classifiers[0]?.name ?? "");
+  const item: Classifier | undefined = run.classifiers.find(model => model.name === selected);
+  if (!item) return null;
+  const max = Math.max(1,...item.confusion.flat());
+  return <>
+    <section className="surface">
+      <PanelHeading title="Classifier evaluation" detail="Predicting the model-relative complexity label"/>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="Classifier metrics">
+        <table><thead><tr><th>Classifier</th><th className="numeric">Accuracy</th><th className="numeric">Macro F1</th>
+          <th className="numeric">Weighted F1</th></tr></thead>
+          <tbody>{run.classifiers.map(model => <tr key={model.name}><td>{model.name}</td>
+            <td className="numeric mono">{percent(model.accuracy)}</td><td className="numeric mono">{number(model.macro_f1,3)}</td>
+            <td className="numeric mono">{number(model.weighted_f1,3)}</td></tr>)}</tbody></table>
+      </div>
+    </section>
+    <section className="surface matrix-panel">
+      <PanelHeading title="Confusion matrix" detail="Actual classes in rows and predicted classes in columns"
+        action={<select aria-label="Confusion matrix classifier" value={selected} onChange={event => setSelected(event.target.value)}>
+          {run.classifiers.map(model => <option key={model.name}>{model.name}</option>)}</select>}/>
+      <div className="table-wrap matrix-wrap" tabIndex={0} role="region" aria-label="Confusion matrix">
+        <table><thead><tr><th>Actual / predicted</th>{run.labels.map(label => <th key={label} className="numeric">{label}</th>)}</tr></thead>
+          <tbody>{run.labels.map((label,i) => <tr key={label}><th scope="row">{label}</th>
+            {(item.confusion[i] ?? []).map((count,j) => <td className="numeric mono" key={j}
+              style={{backgroundColor:"rgba(245,245,245," + (count / max * .21) + ")"}}>{count}</td>)}</tr>)}</tbody></table>
+      </div>
+    </section>
+  </>;
+}
+
+export default function BenchmarkLab() {
+  const {data, error, loading, refresh} = useResource(api.benchmarks);
+  const [selected, setSelected] = useState("");
+  const run = data?.find(item => item.id === selected) ?? data?.find(item => item.id === "day3") ?? data?.[0];
+  return <>
+    <PageTitle title="Benchmark lab" description="Review recorded experiments and compare routing quality with latency.">
+      {run && <select aria-label="Benchmark run" value={run.id} onChange={event => setSelected(event.target.value)}>
+        {data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>}
+    </PageTitle>
+    {error && <Notice message={error} retry={refresh}/>}
+    {loading && !run && <Loading label="Reading recorded benchmark artifacts…"/>}
+    {run?.kind === "held_out" && <section className="surface"><Empty title="Held-out results pending">{run.methodology}</Empty></section>}
+    {run && run.kind !== "held_out" && <>
+      <div className="surface metrics benchmark-metrics">
+        <Metric label="Evaluation run" value={run.name} detail={run.kind === "validation" ? "Offline policy replay" : run.kind === "pilot" ? "Pilot evaluation" : "Live gateway measurements"}/>
+        <Metric label={run.kind === "live_probe" ? "Recorded probes" : "Evaluation questions"} value={number(run.samples)}
+          detail={run.kind === "live_probe" ? "Individual development checks" : "Shared cohort within this run"}/>
+        <Metric label="Latency metric" value={run.latency_label} detail={run.kind === "live_probe" ? "Timing observed by the client" : "Measured during model evaluation"}/>
+      </div>
+      <section className="surface"><PanelHeading title="Run comparison" detail={run.methodology}/><ComparisonTable run={run}/></section>
+      {run.kind !== "live_probe" && <div className="overview-grid">
+        <Tradeoff rows={run.rows} latencyLabel={run.latency_label}/><Distributions rows={run.rows}/>
+      </div>}
+      {!!run.classifiers.length && <ClassifierPanel run={run} key={run.id}/>}
+    </>}
+  </>;
+}

@@ -96,9 +96,10 @@ class Database:
                     )
                 """, attempt.model_dump() | {"request_id": record.request_id})
 
-    def recent(self, limit: int, offset: int):
-        with closing(self.connect()) as connection:
-            rows = connection.execute("""
+    def request_rows(self, connection, request_id=None, limit=50, offset=0):
+        where = "WHERE r.request_id=?" if request_id is not None else ""
+        params = (request_id, limit, offset) if request_id is not None else (limit, offset)
+        rows = connection.execute(f"""
                 SELECT r.*, a.responding_model, a.input_tokens, a.output_tokens,
                        a.total_tokens, a.ollama_total_ms, a.load_ms, a.prompt_eval_ms,
                        a.generation_ms, a.tokens_per_second, a.done_reason,
@@ -106,20 +107,39 @@ class Database:
                 FROM requests r LEFT JOIN inference_attempts a ON a.attempt_id = (
                     SELECT MAX(attempt_id) FROM inference_attempts WHERE request_id = r.request_id
                 )
-                ORDER BY r.timestamp DESC, r.request_id DESC LIMIT ? OFFSET ?
-            """, (limit, offset))
-            records = []
-            for row in rows:
-                data = dict(row)
-                stored = data.pop("routing_json")
-                routing = json.loads(stored) if stored else {"selected_model": data["responding_model"]}
-                if routing.get("cache_status") in {"exact_hit", "semantic_hit"}:
-                    data.update(responding_model=routing["cached_responding_model"],
-                                input_tokens=0, output_tokens=0, total_tokens=0)
-                if "attempt_count" not in routing:
-                    routing["attempt_count"] = data.pop("historical_attempts")
-                records.append(RequestRecord.model_validate(data | routing))
-            return records
+                {where} ORDER BY r.timestamp DESC, r.request_id DESC LIMIT ? OFFSET ?
+            """, params)
+        records = []
+        for row in rows:
+            data = dict(row)
+            stored = data.pop("routing_json")
+            routing = json.loads(stored) if stored else {"selected_model": data["responding_model"]}
+            if routing.get("cache_status") in {"exact_hit", "semantic_hit"}:
+                data.update(responding_model=routing["cached_responding_model"], input_tokens=0,
+                            output_tokens=0, total_tokens=0)
+            routing.setdefault("attempt_count", data.pop("historical_attempts"))
+            records.append(RequestRecord.model_validate(data | routing))
+        return records
+
+    def recent(self, limit: int, offset: int):
+        with closing(self.connect()) as connection:
+            return self.request_rows(connection, limit=limit, offset=offset)
+
+    def trace(self, request_id):
+        with closing(self.connect()) as connection:
+            connection.execute("BEGIN")
+            records = self.request_rows(connection, request_id, limit=1)
+            if not records:
+                return None
+            rows = connection.execute("""
+                SELECT *, attempt_latency_ms AS latency_ms FROM inference_attempts
+                WHERE request_id=? ORDER BY attempt_id
+            """, (request_id,))
+            return records[0], [AttemptRecord.model_validate(dict(row)) for row in rows]
+
+    def check(self):
+        with closing(self.connect()) as connection:
+            connection.execute("SELECT 1 FROM requests LIMIT 1").fetchone()
 
     def summary(self):
         with closing(self.connect()) as connection:
