@@ -1,5 +1,7 @@
 import logging
 import sqlite3
+from ipaddress import ip_address
+from secrets import compare_digest
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from threading import Lock
@@ -12,8 +14,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from backend.ml.router import LABELS, load_router
 
-from .config import MODELS, Settings
+from .cache import ResponseCache, digest, faiss_module, public_intent
+from .config import DAY2_ARTIFACTS, DAY3_ARTIFACTS, MODELS, Settings
 from .database import Database
+from .generation import account_tokens, generate
 from .inference import OllamaProvider, ProviderError
 from .schemas import ChatRequest, ChatResponse, RequestRecord, RouterInfo, RoutingMetadata, Telemetry
 
@@ -35,21 +39,37 @@ def error(code, message, status, request_id=None, headers=None):
 def create_app(settings=None, provider_factory=OllamaProvider):
     settings = settings or Settings.from_env()
     database = Database(settings.database)
+    cache = ResponseCache(database, settings)
     gate = Lock()
+    thermal_guard = None
+    if settings.gpu_guard:
+        from benchmarks.thermal import ThermalGuard
+
+        thermal_guard = ThermalGuard(batch=12, pause=8)
 
     @asynccontextmanager
     async def lifespan(app):
         database.initialize()
         app.state.provider = provider_factory(settings)
         app.state.router = None
+        app.state.reference = None
+        app.state.encoder = None
         app.state.router_status = "untrained"
         try:
             app.state.router = load_router(settings.router_artifacts)
+            if app.state.router is None and settings.router_artifacts == DAY3_ARTIFACTS:
+                app.state.router = load_router(DAY2_ARTIFACTS)
             if app.state.router is not None:
                 app.state.router_status = "ready"
+                app.state.encoder = getattr(app.state.router, "encoder", None)
         except Exception as exc:
             app.state.router_status = "invalid"
             logger.warning("Router artifact unavailable (%s)", type(exc).__name__)
+        if settings.router_artifacts == DAY3_ARTIFACTS and app.state.encoder is not None:
+            try:
+                app.state.reference = load_router(DAY2_ARTIFACTS, encoder=app.state.encoder)
+            except Exception as exc:
+                logger.warning("Reference router unavailable (%s)", type(exc).__name__)
         try:
             yield
         finally:
@@ -86,16 +106,22 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     @app.get("/health")
     def health(request: Request):
         request.app.state.provider.installed()
-        return {"status": "ok", "ollama": "connected", "router": request.app.state.router_status}
+        return {"status": "ok", "ollama": "connected", "router": request.app.state.router_status,
+                "cache": {"exact": True, "semantic": request.app.state.encoder is not None and faiss_module() is not None}}
 
     @app.get("/api/v1/router/info", response_model=RouterInfo)
     def router_info(request: Request):
         router = request.app.state.router
         info = router.info if router else {}
         fields = {key: info[key] for key in RouterInfo.model_fields if key in info}
+        strategies = ["manual", "fixed_3b"]
+        if router:
+            strategies.append("ml")
+        if request.app.state.reference:
+            strategies.append("day2_reference")
         return RouterInfo(status=request.app.state.router_status, supported_labels=list(LABELS),
                           trained_labels=info.get("label_mapping", []),
-                          available_strategies=["manual", "ml"] if router else ["manual"], **fields)
+                          available_strategies=strategies, **fields)
 
     @app.get("/api/v1/models")
     def models(request: Request):
@@ -106,17 +132,24 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     def chat(body: ChatRequest, request: Request):
         provider = request.app.state.provider
         telemetry = Telemetry()
-        routing = RoutingMetadata(routing_strategy="ml" if body.model == "auto" else "manual")
+        routing = RoutingMetadata(routing_strategy=body.strategy if body.model == "auto" else "manual")
         failure = None
-        attempt_time = None
-        attempt_latency = None
+        attempts = []
         try:
             if body.model not in (*MODELS, "auto"):
                 raise ProviderError("unsupported_model", "Select a supported model", 400)
+            if (body.cascade and body.expected_format is None) or (body.model != "auto" and body.strategy != "ml"):
+                raise ProviderError("invalid_request", "Cascade needs a format and strategy needs model auto", 422)
+            if body.required_fields and body.expected_format != "json_object":
+                raise ProviderError("invalid_request", "Required fields need JSON object format", 422)
             with gate:
                 selected_model = body.model
-                if body.model == "auto":
-                    router = request.app.state.router
+                artifact = None
+                if body.model == "auto" and body.strategy == "fixed_3b":
+                    selected_model = MODELS[1]
+                    routing.routing_explanation = "Fixed Qwen 3B baseline"
+                elif body.model == "auto":
+                    router = request.app.state.reference if body.strategy == "day2_reference" else request.app.state.router
                     if router is None:
                         raise ProviderError("router_unavailable", "Automatic routing is unavailable", 503)
                     decision_started = perf_counter()
@@ -126,24 +159,53 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                         logger.warning("Router prediction failed (%s)", type(exc).__name__)
                         raise ProviderError("routing_failed", "Automatic routing failed", 503) from None
                     routing = RoutingMetadata(
-                        routing_strategy="ml", predicted_complexity=label, router_confidence=confidence,
+                        routing_strategy=body.strategy, predicted_complexity=label, router_confidence=confidence,
                         selected_model=selected_model, routing_explanation=explanation,
                         routing_duration_ms=(perf_counter() - decision_started) * 1000,
                     )
+                    artifact = router.info.get("artifact_sha256")
                 else:
-                    routing.selected_model = selected_model
                     routing.routing_explanation = "Model explicitly selected by the caller"
-                if selected_model not in provider.installed():
-                    raise ProviderError("model_unavailable", "Model is unavailable in Ollama", 503)
-                attempt_time = timestamp()
-                started = perf_counter()
-                try:
-                    response, telemetry = provider.chat(selected_model, body.prompt)
-                finally:
-                    attempt_latency = (perf_counter() - started) * 1000
+                routing.selected_model = selected_model
+                if selected_model not in MODELS:
+                    raise ProviderError("routing_failed", "Automatic routing selected an invalid model", 503)
+                intent = public_intent(body.prompt) if body.cache != "off" and not body.expected_format else None
+                scope = None
+                if intent is not None and hasattr(provider, "catalog"):
+                    catalog = provider.catalog()
+                    installed = set(catalog)
+                    if catalog.get(selected_model):
+                        scope = digest([1, settings.ollama_url, routing.routing_strategy, artifact, selected_model,
+                                        catalog[selected_model], settings.context_size,
+                                        settings.max_tokens, settings.temperature])
+                else:
+                    installed = provider.installed()
+                cached, vector = None, None
+                if scope is not None:
+                    started = perf_counter()
+                    cached, similarity, vector, embed_ms = cache.lookup(
+                        body.prompt, scope, intent, body.cache, request.app.state.encoder)
+                    routing.cache_lookup_ms = (perf_counter() - started) * 1000
+                    routing.cache_similarity = similarity
+                    routing.embedding_duration_ms = embed_ms
+                    routing.cache_status = ("semantic_hit" if similarity is not None else "exact_hit") if cached else "miss"
+                if cached:
+                    origin = Telemetry.model_validate_json(cached["origin"])
+                    routing.cached_original_tokens = origin.total_tokens
+                    routing.cached_responding_model = origin.responding_model
+                    telemetry = Telemetry(responding_model=origin.responding_model, input_tokens=0,
+                                          output_tokens=0, total_tokens=0)
+                    response = cached["response"]
+                else:
+                    response, telemetry = generate(provider, body, installed, routing, attempts,
+                                                   thermal_guard.before_request if thermal_guard else None)
+                    if (scope is not None and len(attempts) == 1 and telemetry.responding_model == selected_model
+                            and telemetry.done_reason == "stop"):
+                        cache.insert(body.prompt, scope, intent, vector, response, telemetry)
         except ProviderError as exc:
             failure = exc
 
+        account_tokens(routing, attempts)
         record = RequestRecord(
             **telemetry.model_dump(),
             **routing.model_dump(),
@@ -155,7 +217,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
             error_code=failure.code if failure else None,
             error_message=str(failure) if failure else None,
         )
-        database.record(record, attempt_time, attempt_latency)
+        database.record(record, attempts)
         if failure:
             raise failure
         return ChatResponse(**record.model_dump(), response=response)
@@ -167,6 +229,29 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     @app.get("/api/v1/metrics/requests", response_model=list[RequestRecord])
     def requests(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
         return database.recent(limit, offset)
+
+    @app.get("/api/v1/metrics/models")
+    def model_metrics():
+        return database.models()
+
+    @app.get("/api/v1/cache/stats")
+    def cache_stats():
+        return cache.stats()
+
+    @app.delete("/api/v1/cache")
+    def clear_cache(request: Request):
+        try:
+            local = request.client is not None and ip_address(request.client.host).is_loopback
+        except ValueError:
+            local = False
+        token = settings.cache_admin_token
+        value = request.headers.get("Authorization", "")
+        if not local or token is None or not token.get_secret_value() or not compare_digest(
+            value.encode(), f"Bearer {token.get_secret_value()}".encode()
+        ):
+            raise ProviderError("cache_admin_forbidden", "Local cache authorization required", 403)
+        with gate:
+            return {"deleted": cache.invalidate()}
 
     return app
 

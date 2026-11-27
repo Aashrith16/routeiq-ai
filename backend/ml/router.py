@@ -19,14 +19,14 @@ def dependencies():
 
 
 def choose(label, confidence, correctness, policy):
-    fallback = MODELS[-1]
+    fallback = policy.get("fallback", MODELS[-1])
     if label == "unresolved" or confidence < policy["confidence_floor"]:
-        return fallback, "Largest-model fallback for unresolved or low-confidence prediction"
+        return fallback, f"{fallback} policy default for unresolved or low-confidence prediction"
     if correctness is not None:
         for model in policy["resource_order"]:
             if correctness[model] >= policy["correctness_threshold"]:
                 return model, "Lowest measured latency among models meeting the fitted score threshold"
-        return fallback, "Largest-model fallback because no correctness score met the threshold"
+        return fallback, f"{fallback} policy default because no correctness score met the threshold"
     return MODELS[LABELS.index(label)], "Smallest model associated with the predicted answerability class"
 
 
@@ -41,7 +41,9 @@ class Router:
     def decide(self, prompt):
         from .features import encode
 
-        features = self.features.transform([prompt], encode(self.encoder, [prompt]))
+        subset = getattr(self.features, "subset", "combined")
+        vectors = encode(self.encoder, [prompt]) if subset in {"combined", "embeddings"} else None
+        features = self.features.transform([prompt], vectors)
         scores = self.model.predict_proba(features)[0]
         best = int(scores.argmax())
         label = self.info["label_mapping"][int(self.model.classes_[best])]
@@ -52,7 +54,7 @@ class Router:
         return selected, label, confidence, explanation
 
 
-def load_router(directory, metadata_name="router.json"):
+def load_router(directory, metadata_name="router.json", encoder=None):
     metadata = directory / metadata_name
     if not metadata.is_file():
         return None
@@ -73,6 +75,6 @@ def load_router(directory, metadata_name="router.json"):
     if info["embedding_revision"] != EMBEDDING_REVISION:
         raise ValueError("Incompatible encoder revision")
     model, features, predictors = joblib.load(artifact)
-    router = Router(model, features, load_encoder(), predictors, info)
+    router = Router(model, features, encoder if encoder is not None else load_encoder(), predictors, info)
     router.decide("Router readiness verification.")
     return router

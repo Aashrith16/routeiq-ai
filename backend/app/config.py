@@ -3,10 +3,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ("qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b")
+DAY2_ARTIFACTS = ROOT / "data" / "day2" / "artifacts"
+DAY3_ARTIFACTS = ROOT / "data" / "day3" / "artifacts"
 
 
 class Settings(BaseModel):
@@ -16,7 +18,13 @@ class Settings(BaseModel):
     temperature: float = Field(default=0.2, ge=0, le=2)
     timeout: float = Field(default=120, gt=0, le=600)
     database: Path = ROOT / "data" / "routeiq.sqlite3"
-    router_artifacts: Path = ROOT / "data" / "day2" / "artifacts"
+    router_artifacts: Path = DAY3_ARTIFACTS
+    cache_similarity: float = Field(default=.89, ge=.5, le=1)
+    cache_ttl: int = Field(default=3600, ge=1, le=86400)
+    cache_max_entries: int = Field(default=256, ge=1, le=2048)
+    cache_max_response_bytes: int = Field(default=16384, ge=256, le=65536)
+    cache_admin_token: SecretStr | None = None
+    gpu_guard: bool = False
 
     @field_validator("ollama_url")
     @classmethod

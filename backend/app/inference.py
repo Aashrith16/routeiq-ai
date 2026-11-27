@@ -19,6 +19,7 @@ class ProviderError(Exception):
     def __init__(self, code: str, message: str, status: int):
         super().__init__(message)
         self.code, self.status = code, status
+        self.telemetry = None
 
 
 def parse_telemetry(raw: dict) -> Telemetry:
@@ -87,9 +88,11 @@ class NativeOllamaHandler(litellm.CustomLLM):
             )
             message = raw.get("message")
             content = message.get("content") if isinstance(message, dict) else None
-            if not isinstance(content, str) or not content.strip():
-                raise ProviderError("invalid_response", "Ollama returned no generated text", 502)
             call.telemetry = parse_telemetry(raw)
+            if not isinstance(content, str) or not content.strip():
+                error = ProviderError("invalid_response", "Ollama returned no generated text", 502)
+                error.telemetry = call.telemetry
+                raise error
         except ProviderError as exc:
             call.error = exc
             raise
@@ -135,12 +138,16 @@ class OllamaProvider:
             raise ProviderError("invalid_response", "Ollama returned an invalid response", 502)
         return data
 
-    def installed(self) -> set[str]:
+    def catalog(self) -> dict[str, str | None]:
         payload = self.request("GET", "/api/tags", timeout=min(5, self.settings.timeout))
         models = payload.get("models")
         if not isinstance(models, list):
             raise ProviderError("invalid_response", "Ollama returned an invalid model list", 502)
-        return {item["name"] for item in models if isinstance(item, dict) and isinstance(item.get("name"), str)}
+        return {item["name"]: item.get("digest") for item in models
+                if isinstance(item, dict) and isinstance(item.get("name"), str)}
+
+    def installed(self) -> set[str]:
+        return set(self.catalog())
 
     def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None) -> tuple[str, Telemetry]:
         call = NativeCall(self, keep_alive, seed)

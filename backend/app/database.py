@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .schemas import RequestRecord, RoutingMetadata
+from .schemas import AttemptRecord, RequestRecord, RoutingMetadata
 
 
 class Database:
@@ -51,6 +51,17 @@ class Database:
                     tokens_per_second REAL
                 );
                 CREATE INDEX IF NOT EXISTS attempts_request ON inference_attempts(request_id);
+                CREATE TABLE IF NOT EXISTS response_cache (
+                    id INTEGER PRIMARY KEY,
+                    cache_key TEXT UNIQUE NOT NULL,
+                    scope TEXT NOT NULL,
+                    intent TEXT NOT NULL,
+                    vector BLOB,
+                    response TEXT NOT NULL,
+                    origin TEXT NOT NULL,
+                    expires REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS cache_scope ON response_cache(scope,intent,expires);
             """)
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -58,10 +69,9 @@ class Database:
                     if column not in {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}:
                         connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
-    def record(self, record: RequestRecord, attempt_timestamp=None, attempt_latency_ms=None):
+    def record(self, record: RequestRecord, attempts: list[AttemptRecord]):
         values = record.model_dump()
         values["routing_json"] = json.dumps({key: values[key] for key in RoutingMetadata.model_fields})
-        values["attempt_model"] = record.selected_model or record.requested_model
         with closing(self.connect()) as connection, connection:
             connection.execute("""
                 INSERT INTO requests (
@@ -71,7 +81,7 @@ class Database:
                     :status, :error_code, :error_message, :routing_json
                 )
             """, values)
-            if attempt_timestamp is not None:
+            for attempt in attempts:
                 connection.execute("""
                     INSERT INTO inference_attempts (
                         request_id, model, timestamp, attempt_latency_ms, status, error_code,
@@ -79,19 +89,20 @@ class Database:
                         total_tokens, ollama_total_ms, load_ms, prompt_eval_ms, generation_ms,
                         tokens_per_second, done_reason
                     ) VALUES (
-                        :request_id, :attempt_model, :attempt_timestamp, :attempt_latency_ms,
+                        :request_id, :model, :timestamp, :latency_ms,
                         :status, :error_code, :error_message, :responding_model, :input_tokens,
                         :output_tokens, :total_tokens, :ollama_total_ms, :load_ms,
                         :prompt_eval_ms, :generation_ms, :tokens_per_second, :done_reason
                     )
-                """, dict(values, attempt_timestamp=attempt_timestamp, attempt_latency_ms=attempt_latency_ms))
+                """, attempt.model_dump() | {"request_id": record.request_id})
 
     def recent(self, limit: int, offset: int):
         with closing(self.connect()) as connection:
             rows = connection.execute("""
                 SELECT r.*, a.responding_model, a.input_tokens, a.output_tokens,
                        a.total_tokens, a.ollama_total_ms, a.load_ms, a.prompt_eval_ms,
-                       a.generation_ms, a.tokens_per_second, a.done_reason
+                       a.generation_ms, a.tokens_per_second, a.done_reason,
+                       (SELECT COUNT(*) FROM inference_attempts WHERE request_id=r.request_id) AS historical_attempts
                 FROM requests r LEFT JOIN inference_attempts a ON a.attempt_id = (
                     SELECT MAX(attempt_id) FROM inference_attempts WHERE request_id = r.request_id
                 )
@@ -102,6 +113,11 @@ class Database:
                 data = dict(row)
                 stored = data.pop("routing_json")
                 routing = json.loads(stored) if stored else {"selected_model": data["responding_model"]}
+                if routing.get("cache_status") in {"exact_hit", "semantic_hit"}:
+                    data.update(responding_model=routing["cached_responding_model"],
+                                input_tokens=0, output_tokens=0, total_tokens=0)
+                if "attempt_count" not in routing:
+                    routing["attempt_count"] = data.pop("historical_attempts")
                 records.append(RequestRecord.model_validate(data | routing))
             return records
 
@@ -120,3 +136,15 @@ class Database:
                 FROM inference_attempts
             """).fetchone()
             return dict(requests) | dict(attempts)
+
+    def models(self):
+        with closing(self.connect()) as connection:
+            return [dict(row) for row in connection.execute("""
+                SELECT model, COUNT(*) AS attempts,
+                       COUNT(CASE WHEN status='success' THEN 1 END) AS successes,
+                       COUNT(CASE WHEN status='failure' THEN 1 END) AS failures,
+                       COUNT(total_tokens) AS attempts_with_token_totals,
+                       SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+                       SUM(total_tokens) AS total_tokens, AVG(attempt_latency_ms) AS mean_attempt_latency_ms
+                FROM inference_attempts GROUP BY model ORDER BY model
+            """)]

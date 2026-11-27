@@ -174,8 +174,9 @@ def acquire():
     print(json.dumps(manifest, indent=2))
 
 
-def read_questions():
-    questions = [Question.model_validate_json(line) for line in (DATA / "questions.jsonl").read_text(encoding="utf-8").splitlines()]
+def read_questions(splits=None):
+    records = (json.loads(line) for line in (DATA / "questions.jsonl").read_text(encoding="utf-8").splitlines())
+    questions = [Question.model_validate(record) for record in records if splits is None or record["split"] in splits]
     validate_unique(questions)
     return questions
 

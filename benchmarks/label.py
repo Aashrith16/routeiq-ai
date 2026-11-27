@@ -14,6 +14,7 @@ from backend.app.config import MODELS, Settings
 from backend.app.inference import OllamaProvider, ProviderError
 from backend.ml.dataset import DATA, GSM, SEED, prompt_for, read_questions
 from benchmarks.pilot import extract_answer
+from benchmarks.thermal import ThermalGuard
 
 BUDGETS = {"cais/mmlu": 32, GSM: 512}
 LABELS = ("easy", "medium", "hard", "unresolved")
@@ -94,7 +95,7 @@ def summarize(connection, questions):
     print(json.dumps({"attempts": counters, "classes": classes}, sort_keys=True), flush=True)
 
 
-def run(stage, train_limit=None, validation_limit=None):
+def run(stage, train_limit=None, validation_limit=None, guard=None):
     questions = selected_questions(read_questions(), stage, train_limit, validation_limit)
     lock = DATA / "inference.lock"
     settings = Settings.from_env().model_copy(update={"context_size": 2048, "temperature": 0.0})
@@ -120,6 +121,8 @@ def run(stage, train_limit=None, validation_limit=None):
                         continue
                     provider.settings = settings.model_copy(update={"max_tokens": BUDGETS[item.dataset]})
                     for attempt in range(previous[0] + 1, previous[0] + 3):
+                        if guard is not None:
+                            guard.before_request()
                         row = dict(timestamp=datetime.now(timezone.utc).isoformat(), fingerprint=fingerprint,
                                    output_limit=BUDGETS[item.dataset])
                         started = perf_counter()
@@ -145,6 +148,8 @@ def run(stage, train_limit=None, validation_limit=None):
                         print(f"{model}: {number}/{len(questions)}", flush=True)
             summarize(connection, questions)
     finally:
+        if guard is not None:
+            print(f"Peak sampled GPU temperature: {guard.peak} C", flush=True)
         try:
             if provider is not None:
                 provider.close()
@@ -157,6 +162,12 @@ def main():
     parser.add_argument("stage", choices=("dev", "initial", "expand", "status", "rescore"))
     parser.add_argument("--train-limit", type=int)
     parser.add_argument("--validation-limit", type=int)
+    parser.add_argument("--thermal-limit", type=int, default=80)
+    parser.add_argument("--cool-to", type=int, default=72)
+    parser.add_argument("--cooling-interval", type=int, default=5)
+    parser.add_argument("--max-cooling-wait", type=int, default=45)
+    parser.add_argument("--batch-size", type=int, default=12)
+    parser.add_argument("--batch-pause", type=int, default=12)
     args = parser.parse_args()
     if any(value is not None and value < 1 for value in (args.train_limit, args.validation_limit)):
         parser.error("Limits must be positive")
@@ -178,7 +189,9 @@ def main():
             summarize(connection, questions)
     else:
         try:
-            run(args.stage, args.train_limit, args.validation_limit)
+            guard = ThermalGuard(args.thermal_limit, args.cool_to, args.cooling_interval,
+                                 args.max_cooling_wait, args.batch_size, args.batch_pause)
+            run(args.stage, args.train_limit, args.validation_limit, guard)
         except KeyboardInterrupt:
             print("Interrupted. Committed rows can be resumed.", flush=True)
             return 130

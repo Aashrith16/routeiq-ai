@@ -2,7 +2,7 @@
 
 RouteIQ AI is a local inference gateway for measuring the quality and performance trade-offs between language models. Sending every request to one model can spend more inference time than a workload needs. The project will use supervised routing, semantic caching, and cascading to test whether smaller models can handle suitable prompts while preserving answer quality.
 
-The FastAPI gateway provides manual selection of three local Qwen models, a LiteLLM provider adapter, native Ollama telemetry, and SQLite request history. Day 2 adds supervised routing when a compatible local artifact is available. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for verification and results.
+The FastAPI gateway provides manual Qwen selection, an experimental supervised router, a named fixed 3B baseline, and SQLite inference history. Day 3 adds opt-in response caching and format-checked cascading. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for measured results.
 
 ## Setup on Windows
 
@@ -21,7 +21,7 @@ $env:CUSTOM_TIKTOKEN_CACHE_DIR = $env:TIKTOKEN_CACHE_DIR
 & .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 & .\.venv\Scripts\python.exe -m pip check
 & .\.venv\Scripts\python.exe -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
-& .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1
+& .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
 ```
 
 Optionally copy `.env.example` to `.env` and edit it. Environment variables override the file. Defaults are a 2,048-token context, 256 generated tokens, temperature 0.2, and a 120-second HTTP timeout. Run a single gateway worker to serialize generation and avoid competing model loads. Run the pilot with no concurrent chat traffic.
@@ -94,3 +94,39 @@ Training saves the labels and per-model flags to `data/day2/labels.jsonl`, evalu
 ## Limitations
 
 The gateway serves non-streaming, single-turn requests with one process-local generation lock. A waiting request can exceed the configured provider timeout because that timeout applies to Ollama I/O. The pilot is a fixed sample of 12 questions and uses strict output parsing, so its scores and throughput estimates depend on those prompts and settings. Paid API expenditure is USD 0 for local-only inference. Electricity, hardware cost, and cost reductions are unmeasured.
+
+## Day 3 routing and inference controls
+
+`model: "auto"` uses the experimental ML artifact. Add `strategy: "fixed_3b"` for the fixed 3B baseline, or `strategy: "day2_reference"` to replay the earlier router. Explicit Qwen tags retain manual selection. The router info endpoint reports the loaded algorithm, artifact version, and available strategies. The Day 3 artifact and Day 2 reference are separate.
+
+```json
+{"model":"auto","strategy":"fixed_3b","prompt":"What is DNS?","cache":"semantic"}
+```
+
+Caching is off by default. `cache: "exact"` and `cache: "semantic"` accept a small catalog of unqualified public definition prompts. Requests involving personal context, numbers, dates, negation, additional identifiers, units, or special response requirements bypass this catalog. Cache scope includes the Ollama endpoint, model digest, routing strategy and artifact digest where applicable, context size, output budget, and temperature. The exact key hashes the received prompt. For semantic lookup, normalized MiniLM vectors use FAISS inner product within the same definition intent and scope. The default 0.89 threshold comes from a small separate calibration set. Compatibility gates still apply above the threshold.
+
+SQLite stores a hash, public intent, response, expiry, originating token metadata, and an embedding for semantic entries. It rebuilds a bounded FAISS index from eligible rows on lookup, including after restart or invalidation. A cache hit records zero new inference tokens and zero attempts. Stored responses and embeddings remain accessible to local database readers. These controls provide bounded public-response reuse. Cache invalidation is logical deletion and SQLite files or backups may retain previous bytes.
+
+`GET /api/v1/cache/stats` returns active entries and lifetime outcomes. `DELETE /api/v1/cache` requires a loopback client and an `Authorization: Bearer <token>` header matching a locally configured `ROUTEIQ_CACHE_ADMIN_TOKEN`. Bind to loopback with proxy headers disabled. `GET /api/v1/metrics/models` summarizes recorded attempts by model.
+
+```json
+{"model":"qwen2.5:1.5b","prompt":"What is 5 times 4?","expected_format":"integer","cascade":true}
+```
+
+Cascade requires an explicit integer or JSON-object check. JSON can include `required_fields` for top-level keys. A rejected response can move to a stronger available model. The check verifies syntax and required fields. Mathematical and factual accuracy still require task-specific validation. Operational fallback handles provider and model failures separately, is enabled for automatic requests, and is opt-in for manual requests. There are at most three distinct model attempts. Every actual attempt contributes its known tokens and timing, including rejected outputs. Unknown token use after failures is flagged as incomplete.
+
+### Reproduce Day 3
+
+After setting up the existing environment and installing `requirements-ml.txt`, use:
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py -m benchmarks.label initial --train-limit 112 --validation-limit 58
+& $py -m backend.ml.refine
+& $py -m benchmarks.day3 calibrate --output data/day3/cache-calibration.json
+& $py -m unittest discover -s backend/tests -v
+```
+
+The labeler checks NVIDIA telemetry before every attempt, pauses periodically, and pauses on any active thermal throttling or a measured temperature at or above 80°C. It resumes after cooling to 72°C or lower with throttling cleared. If cooling fails within 45 seconds, it stops with committed results intact. The CLI exposes bounded temperature, wait, check interval, and batch settings. `ROUTEIQ_GPU_GUARD=true` enables an analogous check before each gateway inference attempt.
+
+The refinement audits saved outputs without modifying the Day 2 artifact or rescoring its historical report. Correct and incorrect require an identifiable complete answer. Truncation, parsing ambiguity, and provider failure are separately recorded and excluded from definite labels. The 150 test questions remain reserved for Day 5. Start a separate Uvicorn instance on port 8768 with `ROUTEIQ_DATABASE=data/day3/api-smoke.sqlite3` and `ROUTEIQ_GPU_GUARD=true`, then run `python -m benchmarks.day3 live` against that instance. Use a fresh database and output path for repeat measurements. [FAISS inner-product indexing](https://github.com/facebookresearch/faiss/wiki/Faiss-indexes)

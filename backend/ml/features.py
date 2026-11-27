@@ -60,18 +60,26 @@ def cached_encode(encoder, texts, directory):
 
 
 class PromptFeatures:
-    def __init__(self):
+    def __init__(self, subset="combined"):
+        self.subset = subset
         self.tfidf = TfidfVectorizer(ngram_range=(1, 2), max_features=2000, min_df=2, sublinear_tf=True)
         self.scaler = StandardScaler()
 
     def fit(self, texts):
-        self.tfidf.fit(texts)
+        if self.subset in {"tfidf", "combined"}:
+            self.tfidf.fit(texts)
         self.scaler.fit([text_stats(text) for text in texts])
         return self
 
     def transform(self, texts, vectors):
         stats = self.scaler.transform([text_stats(text) for text in texts])
-        return hstack([csr_matrix(stats), self.tfidf.transform(texts), csr_matrix(vectors)], format="csr")
+        subset = getattr(self, "subset", "combined")
+        parts = [csr_matrix(stats)]
+        if subset in {"tfidf", "combined"}:
+            parts.append(self.tfidf.transform(texts))
+        if subset in {"embeddings", "combined"}:
+            parts.append(csr_matrix(vectors))
+        return hstack(parts, format="csr")
 
 
 if __name__ == "__main__":

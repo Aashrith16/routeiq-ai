@@ -1,5 +1,52 @@
 # Project status
 
+## Day 3 · Router refinement and inference optimization
+
+### Thermal and label audit
+
+- Preflight measured 45°C, no active throttling, 7,956 MiB free GPU memory, and 3.69 GiB available system RAM. The guard checked NVIDIA temperature and throttle flags before each request, with an 80°C ceiling, a 72°C resume target, and a bounded cooling wait. It paused repeatedly on transient software throttle flags, even at lower reported core temperatures. Peak sampled temperature in the completed labeling tranche was 62°C.
+- Added 12 train and 8 validation questions, for 112 and 58 questions attempted on all three models. The total is **510 successful provider generations**, including 60 newly recorded, and zero provider failures. Day 5's 150 held-out questions remain reserved.
+- Day 2 treated format misses as incorrect under scoring version 2. Scorer version 3 preserves raw outcomes and excludes unparseable, ambiguous, truncated, and provider-failed outcomes from definitive correctness. The audit classified 382 responses as correct, 79 incorrect, 35 unparseable, and 14 truncated. The 43 legacy parse misses and 14 truncations overlapped.
+- All three model answers were reliably scorable on 78 training and 45 validation questions. In Easy, Medium, Hard, Unresolved order the supports were **58/13/7/0** and **34/4/0/7**. Excluding ambiguous results reduces sample size and can change the population being measured.
+- Day 2 replay on its original 50 validation prompts found 45 below the 0.65 confidence floor and three predicted Unresolved. Both cases went to 7B. The remaining two direct predictions selected 1.5B and 7B. Sparse rare-class support and uncalibrated scores made the floor a poor operational proxy.
+
+### Classifier and policy
+
+Fitted Logistic Regression, Random Forest, and XGBoost across four subsets of prompt features. The best macro F1 for stats only was 0.246 (Random Forest), for stats plus TF-IDF 0.267 (XGBoost), for stats plus embeddings 0.264 (XGBoost), and for the combined features 0.295 (Random Forest). In the combined subset, Logistic Regression scored 0.216 macro F1 and 55.6% accuracy, and XGBoost 0.260 and 66.7%. The selected Random Forest scored **0.295 macro F1 and 71.1% accuracy**. Day 2's originally published Logistic Regression metrics were 0.204 and 40.0%, on its original score rules and cohort.
+
+The selected policy uses a 0.35 confidence floor. The artifact labels confidence as uncalibrated. Only 10 reliably incorrect 7B training outcomes were available, so model-specific estimators remain deferred. The four-way comparison includes zero-support classes in macro F1. Class and policy metrics are stored in [Day 3 router metadata](data/day3/artifacts/router.json). That artifact is separate from the [Day 2 reference](data/day2/artifacts/router.json).
+
+On the same audited cohort, the Day 2 classifier scored 0.158 macro F1 and 42.2% accuracy. The always-Easy classifier scored 0.215 macro F1 and 75.6% accuracy. The refined classifier was selected for the best macro F1. A 3B-default variant of the selected policy reached the same 77.8% answer accuracy at 804.5 ms, with selections 36/9/0. Its observed latency differed by only 1.2 ms from the selected 7B-default variant.
+
+Offline replay on the same 45 audited validation questions measured:
+
+- **Fixed 1.5B** answered 75.6% correctly at 799 ms mean recorded model latency.
+- **Fixed 3B** answered 80.0% correctly at 1,407 ms.
+- **Fixed 7B** answered 82.2% correctly at 2,418 ms.
+- **Day 2 router** answered 82.2% correctly at 2,420 ms, using 7B on 44/45 requests.
+- **Refined router** answered 77.8% correctly at 803 ms, selecting models 36/8/1 in ascending size. It retained 94.6% of fixed 7B answer accuracy at 66.8% lower recorded latency. It gave up one correct answer relative to fixed 3B and saved 42.9% in recorded latency. Fixed 3B remains the named conservative serving baseline and refined ML remains experimental.
+
+### Inference implementation
+
+The SQLite response cache is opt-in and restricted to public definition intents. FAISS CPU 1.16.0 installed successfully from a CPython 3.12 Windows wheel. Normalized MiniLM vectors are shared with the router and indexed against compatible SQLite cache rows. Cache calibration used three paraphrase pairs and four negatives. All paraphrases scored at least 0.897 cosine and passed the intent gate. A near match that added a number scored 0.902 and was rejected by the gate. The default threshold is 0.89. Cache payloads, model measurements, and private request histories are excluded from Git.
+
+The backend now supports bounded format checks and cascading, distinct operational fallback, per-model aggregate telemetry, and local authenticated cache invalidation. The additive SQLite migration preserves existing history. At most three distinct models can be attempted in one request. Every attempt is recorded, including measured tokens on rejected generations. Replay timing and client wall timing are reported separately. Paid API expenditure remains USD 0.
+
+### Live checks and tests
+
+- Loopback Uvicorn used an isolated Day 3 database. On a one-sentence binary-search prompt, fixed 3B took 4,501 ms on its first run with a 3,394 ms native load, then 790 ms warm. An isolated fixed 7B run after unloading the resident 7B model took 14,497 ms with 12,859 ms native load, then 1,441 ms warm. Day 2 selected an already resident 7B and took 1,035 and 896 ms. Refined ML selected 1.5B, taking 2,849 ms with a 2,356 ms native load, then 312 ms warm. These individual client timings include gateway overhead, and cooling sleeps inside the gateway can affect wall time. They are separate from replay.
+- The first RAM response ended at the token limit and was excluded from insertion. The next complete response, which explained volatile memory, took 1,656 ms and populated the cache. The paraphrase hit in 97 ms at cosine 0.931. Restarted Uvicorn served an exact hit in 84 ms and a semantic hit in 102 ms. All reuse returned the completed response byte-for-byte with zero new tokens and zero attempts, preserving its 163 original tokens as separate metadata.
+- Across the 11 cache probes including restart, there were three hits, two misses, and six bypasses. All six negative near-matches bypassed reuse, for 0/6 false reuse and three avoided inference calls. This small probe cannot establish a production false-reuse rate. A DELETE without authorization returned 403. A locally authenticated DELETE removed the stored answer.
+- The refined router returned the integer `20` on its first attempt with either cascade setting. For another prompt, 1.5B alone returned a format failure and the real cascade escalated to 3B and returned `{"status":"ok"}`. The successful cascade cost 155 total tokens and 1,141 ms client wall time across both attempts. A conflicting format stress case exhausted three models and returned a structured error after 440 measured tokens and 17,503 ms. This verifies format recovery and its overhead. General factual quality remains untested by the format validator.
+- A real gateway instance pointed at an unavailable loopback Ollama port returned HTTP 503 with `ollama_unreachable` and persisted a failed request with zero model attempts. Successful recovery after injected timeout or model failure was exercised in isolated tests.
+- All **30 automated tests passed** in 3.542 seconds, including the 20 Day 1 and Day 2 tests. `pip check` found no broken dependencies. SQLite integrity checks passed for both live verification databases, the labeling log, and the separate application database. The live evaluation sampled a peak of 64°C before requests.
+
+Raw evidence is in the [live comparisons](data/day3/live.jsonl), [restart and cold-start checks](data/day3/recheck.jsonl), and [outage trace](data/day3/outage.json). Reproduction commands and API configuration are in [README.md](README.md).
+
+### Day 4 next steps
+
+Expose fixed 3B and the experimental router as distinct choices. Show cache status, original versus newly consumed tokens, individual attempt counts, and quality escalation versus operational fallback in the frontend. Keep public cache reuse opt-in and reserve the held-out system evaluation for Day 5.
+
 ## Day 2 · 27 November 2026
 
 ### Data and labeling
