@@ -6,7 +6,23 @@ import { api } from "../lib/api";
 import { useResource } from "../lib/resource";
 import { Empty, Loading, Metric, Notice, PageTitle, PanelHeading, Refresh, RequestDetails, RequestTable,
   Status, cacheNames, date, modelName, ms, number, percent, strategies, unknown } from "../components";
-import type { Trace } from "../types";
+import type { Attempt, Trace } from "../types";
+
+function NativeTimings({attempt}: {attempt: Attempt}) {
+  const stages = [
+    {name: "Load", value: attempt.load_ms, tone: "load"},
+    {name: "Prompt evaluation", value: attempt.prompt_eval_ms, tone: "prompt"},
+    {name: "Generation", value: attempt.generation_ms, tone: "generation"},
+  ];
+  const total = stages.reduce((sum, stage) => sum + Math.max(0, stage.value ?? 0), 0);
+  if (!total) return null;
+  return <div className="native-timings">
+    <div className="native-timing-bar" aria-hidden="true">{stages.map(stage =>
+      <span key={stage.tone} className={stage.tone} style={{width: percent(Math.max(0, stage.value ?? 0) / total)}}/>)}</div>
+    <div className="attempt-data" aria-label="Measured model phases">{stages.map(stage =>
+      <span key={stage.tone}>{stage.name} <span className="mono">{ms(stage.value)}</span></span>)}</div>
+  </div>;
+}
 
 function AttemptHistory({trace}: {trace: Trace}) {
   const started = Date.parse(trace.request.timestamp);
@@ -22,9 +38,9 @@ function AttemptHistory({trace}: {trace: Trace}) {
         <div className="attempt-track" aria-label={modelName(item.model) + " measured start and duration"}>
           <div style={{left: (durations[i] / maxTime * 100) + "%", width: (item.latency_ms / maxTime * 100) + "%"}}/>
         </div>
-        <div className="attempt-data"><span className="mono">{ms(item.latency_ms)}</span>
-          <span>{number(item.total_tokens)} tokens</span><span>Load {ms(item.load_ms)}</span>
-          <span>Generation {ms(item.generation_ms)}</span></div>
+        <div className="attempt-data"><span className="mono">{ms(item.latency_ms)} wall</span>
+          <span>{number(item.total_tokens)} tokens</span></div>
+        <NativeTimings attempt={item}/>
         {item.error_message && <p className="muted">{item.error_message}</p>}
       </div>)}
     </div> : <Empty title="No model attempts">This request was served from cache or ended before generation.</Empty>}
@@ -113,7 +129,7 @@ export function CachePage() {
     {resource.error && <Notice message={resource.error} retry={resource.refresh}/>}
     {resource.loading && !stats && <Loading/>}
     {stats && <>
-      <div className="surface metrics" aria-label="Cache totals">
+      <div className="surface glass metrics" aria-label="Cache totals">
         <Metric label="Exact hits" value={number(stats.exact_hits)} detail="Identical request content"/>
         <Metric label="Semantic hits" value={number(stats.semantic_hits)} detail="Compatible definition prompts"/>
         <Metric label="Cache misses" value={number(stats.misses)} detail="Eligible lookups without reuse"/>
@@ -182,7 +198,7 @@ export function HealthPage() {
     {loading && !data && <Loading label="Checking services…"/>}
     {data?.issue && <Notice message={data.issue} retry={refresh}/>}
     {data && <div className="system-grid">
-      <section className="surface"><PanelHeading title="Services" detail="Latest connectivity check"/>
+      <section className="surface glass"><PanelHeading title="Services" detail="Latest connectivity check"/>
         <dl className="system-list">
           <div><dt>FastAPI gateway</dt><dd><Status ok={core}>{core ? "Connected" : "Unavailable"}</Status></dd></div>
           <div><dt>Ollama</dt><dd><Status ok={!!(data.health || data.models)}>{data.health || data.models ? "Connected" : "Unavailable"}</Status></dd></div>

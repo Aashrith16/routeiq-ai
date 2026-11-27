@@ -1,5 +1,17 @@
 # Project status
 
+## Mocha Glass Edition · Final frontend refinement
+
+- The interface keeps the approved mocha, platinum, and lavender palette. The frosted sidebar uses 80% deep mocha and 14 px blur, the topbar uses 83% deep mocha and 12 px blur, and selected analytics surfaces and the inference toolbar use 76% dark mocha and 18 px blur. Glass borders use 19% platinum. The static mocha background fades into the base canvas, with opaque fallbacks for unsupported blur, reduced transparency, and mobile analytics panels.
+- The revised RouteIQ mark, sticky navigation, and focus return on mobile preserve the six-page shell. The shared Playground toolbar contains routing and run controls above a split editor and opaque response surface. A five-field strip presents measured values as soon as a response completes. Fixed 3B remains the default.
+- Overview gives glass treatment to live metrics and activity, uses interval summaries for sparse observations, and shows a static system architecture. Benchmark Lab places the speed–quality chart and selection distribution ahead of its recorded comparison table. Traces separate timestamp-based attempt positions from a breakdown of measured load, prompt evaluation, and generation. Cache retains real counts and authenticated invalidation, while System Health uses a frosted connectivity panel. Historical token recovery already exists for reliably measured single attempts and remains available.
+- All 34 backend tests, TypeScript, and the Vite 7.3.8 production build passed. Edge checks used an isolated SQLite database with GPU guarding. They verified manual and Experimental ML inference, real responses, copy, traces, exact cache miss and hit, confirmation and authorization of invalidation, benchmark replay, error recovery, mobile keyboard focus, and reduced motion. All six pages fit 1920×1080, 1440×900, 1280×800, 768×1024, and 390×844.
+- Four sampled text/background pairs on the rendered desktop glass surfaces measured 6.22:1–13.81:1 contrast. This is a representative check. The short default Edge scroll sample recorded 6.2 ms at p95 across 30 animation-frame intervals. A separate forced-software sample reached about 50 ms at p95. These are device-specific probes.
+
+Actual Edge captures: [Overview](data/mocha-glass/screenshots/overview-desktop.png), [Playground](data/mocha-glass/screenshots/playground-desktop.png), [Routing & Traces](data/mocha-glass/screenshots/routing-traces.png), [Semantic Cache](data/mocha-glass/screenshots/semantic-cache.png), [Benchmark Lab](data/mocha-glass/screenshots/benchmark-lab.png), [System Health](data/mocha-glass/screenshots/system-health.png), and [mobile Playground](data/mocha-glass/screenshots/playground-mobile.png). They show isolated live development records and existing evaluation artifacts. The captures are Git-ignored.
+
+The gateway API, model artifacts, routing and cache policies, and dataset files were preserved. Day 5 held-out evaluation remains pending.
+
 ## Mocha Signature Edition · Frontend refinement
 
 - Reworked all six views around an original RouteIQ glyph, a deep mocha sidebar, platinum typography, lavender navigation and actions, and compact technical surfaces. Normal status dots and outlined diamond indicators use shape and text to communicate success and errors. Primary and muted platinum measure 12.04:1 and 6.46:1 on dark mocha. The primary button pair measures 11.94:1.

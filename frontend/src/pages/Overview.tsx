@@ -40,7 +40,7 @@ export default function Overview() {
     {error && <Notice message={error} retry={refresh}/>}
     {loading && !data && <Loading label="Reading live gateway metrics…"/>}
     {data && <>
-      <section className="surface metrics" aria-label="Live metrics">
+      <section className="surface glass metrics" aria-label="Live metrics">
         <Metric label="Total requests" value={number(data.summary.requests)} detail={number(data.summary.successes) + " successful"}/>
         <Metric label="Mean request latency" value={ms(data.summary.mean_success_latency_ms)} detail="Successful requests · gateway time"/>
         <Metric label="New model tokens" value={number(data.summary.total_tokens)}
@@ -49,7 +49,7 @@ export default function Overview() {
           detail={cacheLookups ? hits + (hits === 1 ? " hit / " : " hits / ") + cacheLookups + " lookups" : "No eligible cache lookups"}/>
       </section>
       <div className="overview-grid">
-        <section className="surface trend">
+        <section className="surface glass trend">
           <PanelHeading title="Request activity" detail="Latest 100 live requests · grouped in five-minute intervals"
             action={<Activity size={17} className="muted"/>}/>
           {points.length > 2 ? <>

@@ -6,7 +6,7 @@ export default function Architecture() {
     <PanelHeading title="Inference architecture" detail="Gateway execution order · system map"/>
     <ol className="architecture-flow">
       <li><Layers3 size={17}/><strong>Request</strong><small>Prompt and options</small></li>
-      <li><Waypoints size={17}/><strong>Routing strategy</strong><small>Fixed, manual, or ML</small></li>
+      <li><Waypoints size={17}/><strong>Routing strategy</strong><small>Fixed, manual, or Experimental ML</small></li>
       <li><Database size={17}/><strong>Eligible cache lookup</strong><small>Exact, then semantic if enabled</small></li>
       <li><Server size={17}/><strong>Model attempt</strong><small>Qwen 1.5B · 3B · 7B</small></li>
     </ol>

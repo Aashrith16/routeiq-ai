@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useResource } from "../lib/resource";
-import { cacheNames, Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms, number } from "../components";
+import { cacheNames, Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms, number, strategies } from "../components";
 import type { ChatPayload, ChatResponse } from "../types";
 
 export default function Playground() {
@@ -89,16 +89,7 @@ export default function Playground() {
       </button>
     </PageTitle>
     <div className="playground-grid surface">
-      <section className="surface prompt-workspace">
-        <form onSubmit={submit}>
-          <PanelHeading title="Request" action={
-            <button type="button" className="icon-button" title="Clear workspace" aria-label="Clear workspace" disabled={running}
-              onClick={() => {setPrompt(""); setResult(undefined); setError(undefined); setNotice(""); setCopied(false); setWall(undefined);}}>
-              <Trash2 size={16}/>
-            </button>
-          }/>
-          <div className="play-form">
-            <div className="control-line">
+            <div className="inference-toolbar glass" aria-label="Inference controls">
               <label>Routing strategy<select value={selection} onChange={event => setSelection(event.target.value)}>
                 <optgroup label="Gateway routing">
                   <option value="fixed_3b">Fixed 3B · baseline</option>
@@ -112,11 +103,28 @@ export default function Playground() {
                     </option>)}
                 </optgroup>
               </select></label>
-              {selection === "ml" && <p className="muted">Validation metrics are available in <Link to="/benchmarks">Benchmark lab</Link>.</p>}
+              <div className="inference-actions">
+                <button type="button" className="icon-button" title="Clear workspace" aria-label="Clear workspace" disabled={running}
+                  onClick={() => {setPrompt(""); setResult(undefined); setError(undefined); setNotice(""); setCopied(false); setWall(undefined);}}>
+                  <Trash2 size={16}/>
+                </button>
+                {running ? <button className="button" type="button" onClick={cancel}><Square size={14}/> Stop waiting</button> :
+                  <button className="button primary" disabled={!prompt.trim()} type="submit" form="inference-form"><Play size={15}/> Run inference</button>}
+              </div>
             </div>
-            <label className="prompt-label" htmlFor="prompt">Prompt</label>
-            <textarea id="prompt" placeholder="Enter a prompt for the model…" value={prompt} onChange={event => setPrompt(event.target.value)}
-              maxLength={8000} required spellCheck={false} rows={5}/>
+      {result && <div className="result-strip" aria-label="Inference result summary">
+        <div><span>Responding model</span><strong>{modelName(result.responding_model)}</strong></div>
+        <div><span>Strategy</span><strong>{strategies[result.routing_strategy]}</strong></div>
+        <div><span>Gateway latency</span><strong>{ms(result.latency_ms)}</strong></div>
+        <div><span>New tokens</span><strong>{number(result.live_total_tokens)}{result.live_token_totals_complete === false ? " · Partial" : ""}</strong></div>
+        <div><span>Cache outcome</span><strong>{cacheNames[result.cache_status]}</strong></div>
+      </div>}
+      <section className="prompt-workspace">
+        <form id="inference-form" onSubmit={submit}>
+          <PanelHeading title="Request" action={<span className="mono prompt-count">{prompt.length.toLocaleString()} / 8,000</span>}/>
+          <div className="play-form">
+            <textarea id="prompt" aria-label="Prompt" placeholder="Enter a prompt for the model…" value={prompt} onChange={event => setPrompt(event.target.value)}
+              maxLength={8000} required spellCheck={false} rows={4}/>
             <details className="advanced">
               <summary><Settings2 size={15}/> Advanced settings <ChevronDown size={15} className="summary-chevron"/></summary>
               <div className="advanced-grid">
@@ -136,10 +144,6 @@ export default function Playground() {
                   disabled={!format} onChange={event => setCascade(event.target.checked)}/> Cascade on format failure</label>
               </div>
             </details>
-            <div className="form-footer"><span className="mono muted">{prompt.length.toLocaleString()} / 8,000</span>
-              {running ? <button className="button" type="button" onClick={cancel}><Square size={14}/> Stop waiting</button> :
-                <button className="button primary" disabled={!prompt.trim()} type="submit"><Play size={15}/> Run inference</button>}
-            </div>
           </div>
         </form>
       </section>
@@ -151,7 +155,7 @@ export default function Playground() {
           {running && <div className="response-body pending" role="status"><span className="loader"/> Waiting for the gateway to complete inference…</div>}
           {!running && !result && !error && <Empty title="No response yet" kind="activity">Run a prompt to see the generated response here.</Empty>}
           {result && <div className="response-body">
-            <div className="response-meta"><Status ok>Complete</Status><span>{modelName(result.responding_model)}</span>
+            <div className="response-meta"><Status ok>Complete</Status>
               <span className="mono muted">Round trip {ms(wall)}</span></div>
             <div className="markdown"><Markdown skipHtml components={{
               a: ({children, href}) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
@@ -160,12 +164,6 @@ export default function Playground() {
           </div>}
         </section>
     </div>
-    {result && <div className="surface metrics result-strip" aria-label="Inference result summary">
-      <div><span>Selected model</span><strong>{modelName(result.selected_model)}</strong></div>
-      <div><span>Gateway latency</span><strong>{ms(result.latency_ms)}</strong></div>
-      <div><span>New tokens</span><strong>{number(result.live_total_tokens)}{result.live_token_totals_complete === false ? " · Partial" : ""}</strong></div>
-      <div><span>Cache outcome</span><strong>{cacheNames[result.cache_status]}</strong></div>
-    </div>}
       {inspector && <aside className="surface inspector playground-inspector" aria-label="Inference inspector">
         <PanelHeading title="Inference inspector" action={result && <Link className="quiet-link" to={"/traces?request=" + result.request_id}>Open trace</Link>}/>
         {result ? <RequestDetails row={result}/> : <div className="inspector-placeholder"><MessageSquare size={20}/>

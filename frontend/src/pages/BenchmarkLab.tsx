@@ -36,7 +36,7 @@ function Tradeoff({rows, latencyLabel}: {rows: Comparison[]; latencyLabel: strin
   if (!data.length) return null;
   const lower = Math.max(0, Math.floor((Math.min(...data.map(row => row.accuracy)) - 5) / 5) * 5);
   const upper = Math.min(100, Math.ceil((Math.max(...data.map(row => row.accuracy)) + 5) / 5) * 5);
-  return <section className="surface">
+  return <section className="surface glass tradeoff">
     <PanelHeading title="Speed and quality" detail={latencyLabel + " against answer accuracy"}/>
     <div className="chart-area scatter-area" aria-label="Latency versus answer accuracy scatter plot">
       <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{top:12,right:18,bottom:18,left:8}}>
@@ -134,16 +134,16 @@ export default function BenchmarkLab() {
     {loading && !run && <Loading label="Reading recorded benchmark artifacts…"/>}
     {run?.kind === "held_out" && <section className="surface"><Empty title="Held-out results pending">{run.methodology}</Empty></section>}
     {run && run.kind !== "held_out" && <>
-      <div className="surface metrics benchmark-metrics">
+    <div className="surface glass metrics benchmark-metrics">
         <Metric label="Evaluation run" value={run.name} detail={run.kind === "validation" ? "Offline policy replay" : run.kind === "pilot" ? "Pilot evaluation" : "Live gateway measurements"}/>
         <Metric label={run.kind === "live_probe" ? "Recorded probes" : "Evaluation questions"} value={number(run.samples)}
           detail={run.kind === "live_probe" ? "Individual development checks" : "Shared cohort within this run"}/>
         <Metric label="Latency metric" value={run.latency_label} detail={run.kind === "live_probe" ? "Timing observed by the client" : "Measured during model evaluation"}/>
       </div>
-      <section className="surface"><PanelHeading title="Run comparison" detail={run.methodology}/><ComparisonTable run={run}/></section>
       {run.kind !== "live_probe" && <div className="overview-grid">
         <Tradeoff rows={run.rows} latencyLabel={run.latency_label}/><Distributions rows={run.rows}/>
       </div>}
+      <section className="surface"><PanelHeading title="Run comparison" detail={run.methodology}/><ComparisonTable run={run}/></section>
       {!!run.classifiers.length && <ClassifierPanel run={run} key={run.id}/>}
     </>}
   </>;

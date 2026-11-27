@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Activity, ChartNoAxesCombined, Database, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Waypoints } from "lucide-react";
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./lib/api";
@@ -21,20 +21,34 @@ const navigation = [
 function Shell() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   const health = useResource(api.health);
   const {pathname} = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    if (!mobile) return;
+    sidebar.current?.querySelector<HTMLAnchorElement>("nav a[aria-current=page]")?.focus();
+    function close(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobile(false);
+        mobileToggle.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [mobile]);
   const page = navigation.find(item => item.path === pathname);
   return <div className={"shell " + (collapsed ? "collapsed " : "") + (mobile ? "mobile-open" : "")}>
     <a className="skip-link" href="#content">Skip to content</a>
     {mobile && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMobile(false)}/>}
-    <aside className="sidebar" aria-label="Workspace sidebar">
+    <aside ref={sidebar} className="sidebar" id="workspace-sidebar" aria-label="Workspace sidebar">
       <NavLink to="/" className="brand" onClick={() => setMobile(false)} title="RouteIQ AI">
         <img src="/routeiq.svg" alt=""/><span>RouteIQ <b>AI</b></span>
       </NavLink>
       <div className="nav-label">Workspace</div>
       <nav aria-label="Primary">{navigation.map(({path, label, icon:Icon}) =>
-        <NavLink end={path === "/"} key={path} to={path} title={label} onClick={() => setMobile(false)}>
+        <NavLink end={path === "/"} key={path} to={path} title={label} aria-label={label} onClick={() => setMobile(false)}>
           <Icon size={17}/><span>{label}</span>
         </NavLink>)}</nav>
       <div className="sidebar-bottom">
@@ -51,7 +65,8 @@ function Shell() {
     </aside>
     <div className="workspace">
       <div className="topbar"><div className="topbar-path">
-        <button className="mobile-toggle icon-button" aria-label="Toggle navigation" aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={18}/></button>
+        <button ref={mobileToggle} className="mobile-toggle icon-button" aria-label="Toggle navigation" aria-controls="workspace-sidebar"
+          aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={18}/></button>
         <span className="muted">Workspace</span><span className="path-divider">/</span><span>{page?.label}</span>
       </div><span className="topbar-instance mono"><span className="topbar-local-dot"/> LOCAL INSTANCE</span></div>
       <main id="content" className="content"><Suspense fallback={<Loading/>}><Outlet/></Suspense></main>
