@@ -21,6 +21,8 @@ data/
 datasets/
 models/
 *.sqlite*
+*.joblib
+*.npy
 *.db
 *.db-wal
 *.db-shm

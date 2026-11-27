@@ -35,6 +35,7 @@ def parse_telemetry(raw: dict) -> Telemetry:
     generation_ms = milliseconds("eval_duration")
     responding_model = raw.get("model")
     return Telemetry(
+        done_reason=raw.get("done_reason") if isinstance(raw.get("done_reason"), str) else None,
         responding_model=responding_model if isinstance(responding_model, str) else None,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -53,6 +54,7 @@ def parse_telemetry(raw: dict) -> Telemetry:
 class NativeCall:
     provider: "OllamaProvider"
     keep_alive: str
+    seed: int | None = None
     telemetry: Telemetry | None = None
     error: ProviderError | None = None
 
@@ -79,6 +81,7 @@ class NativeOllamaHandler(litellm.CustomLLM):
                         "num_ctx": settings.context_size,
                         "num_predict": settings.max_tokens,
                         "temperature": settings.temperature,
+                        **({"seed": call.seed} if call.seed is not None else {}),
                     },
                 },
             )
@@ -139,8 +142,8 @@ class OllamaProvider:
             raise ProviderError("invalid_response", "Ollama returned an invalid model list", 502)
         return {item["name"] for item in models if isinstance(item, dict) and isinstance(item.get("name"), str)}
 
-    def chat(self, model: str, prompt: str, keep_alive: str = "2m") -> tuple[str, Telemetry]:
-        call = NativeCall(self, keep_alive)
+    def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None) -> tuple[str, Telemetry]:
+        call = NativeCall(self, keep_alive, seed)
         token = active_call.set(call)
         try:
             response = litellm.completion(

@@ -16,6 +16,7 @@ class Settings(BaseModel):
     temperature: float = Field(default=0.2, ge=0, le=2)
     timeout: float = Field(default=120, gt=0, le=600)
     database: Path = ROOT / "data" / "routeiq.sqlite3"
+    router_artifacts: Path = ROOT / "data" / "day2" / "artifacts"
 
     @field_validator("ollama_url")
     @classmethod
@@ -33,7 +34,7 @@ class Settings(BaseModel):
             raise ValueError("Use an explicit loopback Ollama URL and port")
         return value.rstrip("/")
 
-    @field_validator("database")
+    @field_validator("database", "router_artifacts")
     @classmethod
     def resolve_database(cls, value: Path) -> Path:
         return ROOT / value

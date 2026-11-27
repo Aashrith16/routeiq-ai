@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -9,11 +10,14 @@ from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from backend.ml.router import LABELS, load_router
 
 from .config import MODELS, Settings
 from .database import Database
 from .inference import OllamaProvider, ProviderError
-from .schemas import ChatRequest, ChatResponse, RequestRecord, Telemetry
+from .schemas import ChatRequest, ChatResponse, RequestRecord, RouterInfo, RoutingMetadata, Telemetry
+
+logger = logging.getLogger(__name__)
 
 
 def timestamp():
@@ -37,6 +41,15 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     async def lifespan(app):
         database.initialize()
         app.state.provider = provider_factory(settings)
+        app.state.router = None
+        app.state.router_status = "untrained"
+        try:
+            app.state.router = load_router(settings.router_artifacts)
+            if app.state.router is not None:
+                app.state.router_status = "ready"
+        except Exception as exc:
+            app.state.router_status = "invalid"
+            logger.warning("Router artifact unavailable (%s)", type(exc).__name__)
         try:
             yield
         finally:
@@ -73,7 +86,16 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     @app.get("/health")
     def health(request: Request):
         request.app.state.provider.installed()
-        return {"status": "ok", "ollama": "connected", "router": "untrained"}
+        return {"status": "ok", "ollama": "connected", "router": request.app.state.router_status}
+
+    @app.get("/api/v1/router/info", response_model=RouterInfo)
+    def router_info(request: Request):
+        router = request.app.state.router
+        info = router.info if router else {}
+        fields = {key: info[key] for key in RouterInfo.model_fields if key in info}
+        return RouterInfo(status=request.app.state.router_status, supported_labels=list(LABELS),
+                          trained_labels=info.get("label_mapping", []),
+                          available_strategies=["manual", "ml"] if router else ["manual"], **fields)
 
     @app.get("/api/v1/models")
     def models(request: Request):
@@ -84,19 +106,39 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     def chat(body: ChatRequest, request: Request):
         provider = request.app.state.provider
         telemetry = Telemetry()
+        routing = RoutingMetadata(routing_strategy="ml" if body.model == "auto" else "manual")
         failure = None
         attempt_time = None
         attempt_latency = None
         try:
-            if body.model not in MODELS:
+            if body.model not in (*MODELS, "auto"):
                 raise ProviderError("unsupported_model", "Select a supported model", 400)
             with gate:
-                if body.model not in provider.installed():
+                selected_model = body.model
+                if body.model == "auto":
+                    router = request.app.state.router
+                    if router is None:
+                        raise ProviderError("router_unavailable", "Automatic routing is unavailable", 503)
+                    decision_started = perf_counter()
+                    try:
+                        selected_model, label, confidence, explanation = router.decide(body.prompt)
+                    except Exception as exc:
+                        logger.warning("Router prediction failed (%s)", type(exc).__name__)
+                        raise ProviderError("routing_failed", "Automatic routing failed", 503) from None
+                    routing = RoutingMetadata(
+                        routing_strategy="ml", predicted_complexity=label, router_confidence=confidence,
+                        selected_model=selected_model, routing_explanation=explanation,
+                        routing_duration_ms=(perf_counter() - decision_started) * 1000,
+                    )
+                else:
+                    routing.selected_model = selected_model
+                    routing.routing_explanation = "Model explicitly selected by the caller"
+                if selected_model not in provider.installed():
                     raise ProviderError("model_unavailable", "Model is unavailable in Ollama", 503)
                 attempt_time = timestamp()
                 started = perf_counter()
                 try:
-                    response, telemetry = provider.chat(body.model, body.prompt)
+                    response, telemetry = provider.chat(selected_model, body.prompt)
                 finally:
                     attempt_latency = (perf_counter() - started) * 1000
         except ProviderError as exc:
@@ -104,6 +146,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
         record = RequestRecord(
             **telemetry.model_dump(),
+            **routing.model_dump(),
             request_id=request.state.request_id,
             requested_model=body.model,
             timestamp=request.state.timestamp,

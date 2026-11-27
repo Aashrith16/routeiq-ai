@@ -24,12 +24,38 @@ NUMBER = r"[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 
 def extract_answer(dataset, response):
     if dataset == "cais/mmlu":
-        match = re.fullmatch(r"\s*(?:answer\s*:\s*)?([A-D])\.?\s*", response, re.I)
-        return match[1].upper() if match else None
-    match = re.search(rf"(?:^|\n)\s*(?:####|final answer:)\s*({NUMBER})\.?\s*$", response, re.I)
-    if match is None:
-        match = re.fullmatch(rf"\s*({NUMBER})\.?\s*", response)
-    return str(Decimal(match[1].replace(",", "")).normalize()) if match else None
+        text = response.replace("**", "").strip()
+        direct = re.fullmatch(r"(?:option\s+)?\(?([A-D])\)?[.)]?", text, re.I)
+        if direct:
+            return direct[1].upper()
+        explicit = re.findall(
+            r"(?im)^\s*(?:(?:the\s+)?(?:correct\s+|final\s+)?(?:answer|option)\s*(?:is\s*:?|:)\s*)"
+            r"(?:option\s+)?\(?([A-D])\)?(?:[.):]\s+[^\n]+|[.)]?)\s*$", text,
+        )
+        options = re.findall(r"(?m)^\s*([A-D])[.)]\s+\S", text)
+        labels = {letter.upper() for letter in (explicit or options)}
+        return next(iter(labels)) if len(labels) == 1 else None
+    text = response.replace("**", "").strip()
+    def normalize(value):
+        return str(Decimal(value.replace(",", "")).normalize())
+
+    if "####" in text:
+        marked = re.search(rf"####\s*\$?({NUMBER})\.?\s*$", text)
+        return normalize(marked[1]) if marked and text.count("####") == 1 else None
+    final = text.splitlines()[-1].strip() if text else ""
+    boxed = re.findall(rf"\\boxed\{{\s*\$?({NUMBER})\s*\}}", final)
+    if len(boxed) == 1:
+        return normalize(boxed[0])
+    marked = re.fullmatch(rf"(?:final answer\s*:\s*)?\$?({NUMBER})\.?\s*", final, re.I)
+    if marked and (final == text or final.lower().startswith("final answer")):
+        return normalize(marked[1])
+    conclusion = re.match(r"^(?:so|therefore|thus|hence),\s+|^(?:the\s+)?(?:final\s+)?answer\s+is\s+", final, re.I)
+    if conclusion:
+        numbers = re.findall(NUMBER, final)
+        terminal = re.search(rf"(?<![\w.])({NUMBER})(?:\s+[A-Za-z]{{1,20}}){{0,4}}[.!]\s*$", final)
+        if len(numbers) == 1 and terminal:
+            return normalize(terminal[1])
+    return None
 
 
 def fetch_sample():

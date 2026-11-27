@@ -1,8 +1,9 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .schemas import RequestRecord
+from .schemas import RequestRecord, RoutingMetadata
 
 
 class Database:
@@ -51,14 +52,23 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS attempts_request ON inference_attempts(request_id);
             """)
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                for table, column in (("requests", "routing_json"), ("inference_attempts", "done_reason")):
+                    if column not in {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}:
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     def record(self, record: RequestRecord, attempt_timestamp=None, attempt_latency_ms=None):
         values = record.model_dump()
+        values["routing_json"] = json.dumps({key: values[key] for key in RoutingMetadata.model_fields})
+        values["attempt_model"] = record.selected_model or record.requested_model
         with closing(self.connect()) as connection, connection:
             connection.execute("""
-                INSERT INTO requests VALUES (
+                INSERT INTO requests (
+                    request_id, requested_model, timestamp, latency_ms, status, error_code, error_message, routing_json
+                ) VALUES (
                     :request_id, :requested_model, :timestamp, :latency_ms,
-                    :status, :error_code, :error_message
+                    :status, :error_code, :error_message, :routing_json
                 )
             """, values)
             if attempt_timestamp is not None:
@@ -67,12 +77,12 @@ class Database:
                         request_id, model, timestamp, attempt_latency_ms, status, error_code,
                         error_message, responding_model, input_tokens, output_tokens,
                         total_tokens, ollama_total_ms, load_ms, prompt_eval_ms, generation_ms,
-                        tokens_per_second
+                        tokens_per_second, done_reason
                     ) VALUES (
-                        :request_id, :requested_model, :attempt_timestamp, :attempt_latency_ms,
+                        :request_id, :attempt_model, :attempt_timestamp, :attempt_latency_ms,
                         :status, :error_code, :error_message, :responding_model, :input_tokens,
                         :output_tokens, :total_tokens, :ollama_total_ms, :load_ms,
-                        :prompt_eval_ms, :generation_ms, :tokens_per_second
+                        :prompt_eval_ms, :generation_ms, :tokens_per_second, :done_reason
                     )
                 """, dict(values, attempt_timestamp=attempt_timestamp, attempt_latency_ms=attempt_latency_ms))
 
@@ -81,13 +91,19 @@ class Database:
             rows = connection.execute("""
                 SELECT r.*, a.responding_model, a.input_tokens, a.output_tokens,
                        a.total_tokens, a.ollama_total_ms, a.load_ms, a.prompt_eval_ms,
-                       a.generation_ms, a.tokens_per_second
+                       a.generation_ms, a.tokens_per_second, a.done_reason
                 FROM requests r LEFT JOIN inference_attempts a ON a.attempt_id = (
                     SELECT MAX(attempt_id) FROM inference_attempts WHERE request_id = r.request_id
                 )
                 ORDER BY r.timestamp DESC, r.request_id DESC LIMIT ? OFFSET ?
             """, (limit, offset))
-            return [RequestRecord.model_validate(dict(row)) for row in rows]
+            records = []
+            for row in rows:
+                data = dict(row)
+                stored = data.pop("routing_json")
+                routing = json.loads(stored) if stored else {"selected_model": data["responding_model"]}
+                records.append(RequestRecord.model_validate(data | routing))
+            return records
 
     def summary(self):
         with closing(self.connect()) as connection:

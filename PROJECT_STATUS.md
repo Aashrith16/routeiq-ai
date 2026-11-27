@@ -1,5 +1,79 @@
 # Project status
 
+## Day 2 · 27 November 2026
+
+### Data and labeling
+
+- Acquired **1,000 unique questions** with seed 42 and normalized cross-split deduplication. The 12 Day 1 pilot texts were excluded.
+- Training contains 700 questions, with 275 from MMLU `all/dev` and 425 from GSM8K `main/train`. Validation contains 150, with 75 from MMLU `all/validation` and 75 different GSM8K training rows. The 150 held-out questions use the two official test splits, 75 per dataset, and are reserved for Day 5. MMLU coverage spans all 57 subjects.
+- Verified MMLU revision `c30699e8356da336a370243923dbaf21066bb9fe` and GSM8K revision `740312add88f781978c0658806c59bc2815b9866`. The sources list the MIT license. The [acquisition manifest](data/day2/manifest.json) records the source splits, revisions and question-file SHA-256. [MMLU publisher metadata](https://huggingface.co/api/datasets/cais/mmlu) · [GSM8K publisher metadata](https://huggingface.co/api/datasets/openai/gsm8k)
+- The 50-question development run completed 150 generations with zero provider failures and six truncations. Reviewing the raw responses revealed unrecognized option-letter-plus-text answers and inline math answer markers. Rescoring the same generations reduced parse failures from 68 to 9. The resulting classes were 31 Easy, 11 Medium, 8 Hard, and 0 Unresolved.
+- The model-major runner recorded Ollama text, tokens, finish reasons, and latency separately from parsing and correctness. Each successful pair has one durable SQLite record. All three model outcomes are required for a complexity label. A timed-out or failed inference stays unscored.
+- The completed tranche covers 100 train and 50 validation questions with **450 successful generations**, **zero provider failures**, 37 response parsing failures, and 14 truncations after rescoring. The 50 development questions are included in the 100 training rows.
+- Training class support was 58 Easy, 29 Medium, 10 Hard, and 3 Unresolved. Validation class support was 31 Easy, 10 Medium, 1 Hard, and 8 Unresolved.
+
+### Implementation
+
+- Added prompt-only statistics, training-fitted word TF-IDF, and cached 384-dimensional MiniLM embeddings. PyTorch `2.15.0+cpu` reported no CUDA build and the cached encoder produced a real `(1, 384)` vector offline.
+- Added model training, validation-only classifier and threshold selection, offline policy replay, and automatic chat routing. The serving path loads the locally trained artifact only after version, dependency, checksum and encoder checks. Existing clients can still choose a Qwen model explicitly.
+- The SQLite migration adds routing data and generation finish reasons while preserving earlier rows. Development and live smoke checks use separate databases. The prior default database `data/routeiq.sqlite3` contained one request at inspection and was opened read-only for verification.
+- See [README.md](README.md) for environment, dataset, labeling, training, testing, and startup commands. Day 1 source was checkpointed locally as `fbe0e81`.
+
+### Labeling limit
+
+NVIDIA reported active software thermal throttling at 88°C during sustained 7B generation. The current serial throughput put the remaining 700 train and validation questions at about an additional hour of GPU work. The benchmark can resume from its durable attempt log with `python -m benchmarks.label expand`.
+
+### Validation results
+
+The three candidates fit the same 100 training questions and were compared on 50 validation questions. The labeled training rows include 45 MMLU and 55 GSM8K questions. The labeled validation rows include 23 MMLU and 27 GSM8K questions. Across the 450 requests, recorded model-call time totaled 778.7 seconds.
+
+- **Logistic Regression**, selected for the highest validation macro F1, achieved 40% classification accuracy, 0.204 macro precision, 0.212 macro recall, 0.204 macro F1, and 0.410 weighted F1.
+- **Random Forest** achieved 50% classification accuracy, 0.156 macro precision, 0.202 macro recall, 0.176 macro F1, and 0.437 weighted F1.
+- **XGBoost** achieved 42% classification accuracy, 0.138 macro precision, 0.169 macro recall, 0.152 macro F1, and 0.377 weighted F1.
+- **Majority-class baseline**, predicting Easy, achieved 62% classification accuracy, 0.191 macro F1, and 0.475 weighted F1.
+
+Selected-classifier precision, recall, F1, and support by class were Easy (0.630, 0.548, 0.586, 31), Medium (0.188, 0.300, 0.231, 10), Hard (0, 0, 0, 1), and Unresolved (0, 0, 0, 8). The confusion matrix uses Easy, Medium, Hard, Unresolved order for actual rows and predicted columns.
+
+```text
+17  9  2  3
+ 7  3  0  0
+ 1  0  0  0
+ 2  4  2  0
+```
+
+Training had only three Unresolved examples and validation had only one Hard example. Training-only cross-validation and probability calibration were skipped. The 7B training outcomes had only ten incorrect responses, below the configured minimum support of 15 in both outcomes for each model-specific estimator. The served confidence is the top uncalibrated complexity score. The validation-selected floor was 0.65. Economy, Balanced, and Quality are deferred pending stronger validation.
+
+### Validation policy replay
+
+Each policy was replayed against the same 50 recorded outcomes. Selection counts are ordered 1.5B, 3B, 7B. Latency is recorded model-call latency.
+
+- **Fixed 1.5B** achieved 62% answer accuracy at 828.4 ms, with selections 50/0/0. Relative to fixed 7B it retained 77.5% of answer accuracy and reduced recorded latency by 64.1%.
+- **Fixed 3B** achieved 78% at 1,455.1 ms, with selections 0/50/0. It retained 97.5% of 7B accuracy and reduced recorded latency by 37.0%.
+- **Fixed 7B** achieved 80% at 2,308.1 ms, with selections 0/0/50.
+- **Seeded random** achieved 68% at 1,340.9 ms, with selections 22/12/16. It retained 85.0% of 7B accuracy and reduced recorded latency by 41.9%.
+- **Rule-based** achieved 74% at 1,782.3 ms, with selections 11/17/22. It retained 92.5% of 7B accuracy and reduced recorded latency by 22.8%.
+- **Trained ML** achieved 80% at 2,309.6 ms, with selections 1/0/49. It retained 100% of 7B accuracy with a 0.07% latency increase.
+- **Offline oracle** achieved 84% at 1,047.6 ms, with selections 31/10/9. It reached 105% of 7B accuracy and reduced recorded latency by 54.6%. It picked the smallest correct model when one existed and counted Unresolved rows as incorrect.
+
+Fixed 3B delivered the stronger measured speed and quality trade-off at the selected policy's five-percentage-point tolerance. The ML result is an experimental validation outcome. Full per-class metrics, policy metadata, dependency versions, and data provenance are in [router.json](data/day2/artifacts/router.json). Training reloaded the saved classifier and preprocessing and verified prediction consistency, including features generated by the serving encoder.
+
+### Live API and test verification
+
+Uvicorn loaded the artifact on loopback and `/health` and `/api/v1/router/info` reported ready. Four previously unseen automatic requests returned HTTP 200 with generated answers. All selected and used Qwen 7B.
+
+- A request to explain machine learning predicted Unresolved at 0.996 and returned a colored-ball example of learning from labeled examples.
+- The Red Planet question predicted Medium at 0.476 and returned “Mars is known as the Red Planet.”
+- The workshop arithmetic question predicted Easy at 0.456 and returned “Therefore, each station receives 13 bolts.”
+- The SQLite index question predicted Unresolved at 0.998 and returned an explanation of index maintenance during writes.
+
+The two numerical scores below 0.65 used the fallback, as did both Unresolved predictions. Decision time ranged from 10.0 to 17.0 ms. A manual Qwen 1.5B request returned `17` with null classifier confidence. The isolated API database stored five successful requests and five attempts totaling 694 tokens. See the [live response log](data/day2/live-responses.jsonl).
+
+Verified `python -m benchmarks.label dev`, `initial --train-limit 100 --validation-limit 50`, and `rescore`, plus `python -m backend.ml.train` and the restart and inference checks above. The full automated suite passed **20 of 20 tests** in 2.130 seconds, including all nine Day 1 tests, and `pip check` found no broken requirements. Windows reported that the Hugging Face cache could not use symlinks, and LiteLLM emitted upstream Pydantic TypedDict warnings. The pinned encoder loaded from disk and used CPU after caching.
+
+### Day 3 next steps
+
+Use fixed 3B as the strongest measured latency baseline for new work. Prioritize expanding the resumable labels under a workable thermal schedule and collecting more examples of the rare classes before tuning automatic routing further. Evaluate caching and cascading with separate latency and quality measurements, and keep the official held-out questions for Day 5.
+
 ## Day 1 complete · 27 November 2026
 
 - Initialized local Git and verified ignore rules for the virtual environment, environment files, datasets, and generated data. Project files are present in the working tree.

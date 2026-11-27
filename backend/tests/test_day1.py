@@ -39,7 +39,8 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.directory.cleanup)
-        self.settings = Settings(database=Path(self.directory.name) / "test.sqlite3")
+        root = Path(self.directory.name)
+        self.settings = Settings(database=root / "test.sqlite3", router_artifacts=root / "no-artifacts")
         self.installed = list(MODELS)
         self.tags_error = None
         self.chat_error = None
