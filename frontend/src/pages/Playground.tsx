@@ -6,11 +6,15 @@ import { Link } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { useResource } from "../lib/resource";
 import { cacheNames, Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms, number, strategies } from "../components";
-import type { ChatPayload, ChatResponse } from "../types";
+import type { ChatPayload, ChatResponse, InferenceMode } from "../types";
 
 export default function Playground() {
   const [prompt, setPrompt] = useState("");
   const [selection, setSelection] = useState("fixed_3b");
+  const [mode, setMode] = useState<InferenceMode>("balanced");
+  const [outputBudget, setOutputBudget] = useState("128");
+  const [preferLatency, setPreferLatency] = useState(false);
+  const hardware = useResource(api.resources, selection === "resource_aware");
   const [cache, setCache] = useState<ChatPayload["cache"]>("off");
   const [format, setFormat] = useState("");
   const [requiredFields, setRequiredFields] = useState("");
@@ -40,9 +44,12 @@ export default function Playground() {
     }
     const payload: ChatPayload = {model: selection, prompt, cache,
       cascade: Boolean(format && cascade), required_fields: fields};
-    if (selection === "ml" || selection === "fixed_3b" || selection === "day2_reference") {
+    if (selection === "ml" || selection === "fixed_3b" || selection === "day2_reference" || selection === "resource_aware") {
       payload.model = "auto";
       payload.strategy = selection;
+    }
+    if (selection === "resource_aware") {
+      payload.inference = {mode, max_output_tokens: Number(outputBudget), prefer_latency: preferLatency};
     }
     if (format === "integer" || format === "json_object") payload.expected_format = format;
     if (fallback !== "default") payload.fallback = fallback === "on";
@@ -93,6 +100,7 @@ export default function Playground() {
               <label>Routing strategy<select value={selection} onChange={event => setSelection(event.target.value)}>
                 <optgroup label="Gateway routing">
                   <option value="fixed_3b">Fixed 3B · baseline</option>
+                  {router.data?.available_strategies.includes("resource_aware") && <option value="resource_aware">Resource-aware</option>}
                   <option value="ml" disabled={router.data?.status !== "ready"}>Experimental ML</option>
                   {router.data?.available_strategies.includes("day2_reference") && <option value="day2_reference">Day 2 reference</option>}
                 </optgroup>
@@ -116,7 +124,7 @@ export default function Playground() {
         <div><span>Responding model</span><strong>{modelName(result.responding_model)}</strong></div>
         <div><span>Strategy</span><strong>{strategies[result.routing_strategy]}</strong></div>
         <div><span>Gateway latency</span><strong>{ms(result.latency_ms)}</strong></div>
-        <div><span>New tokens</span><strong>{number(result.live_total_tokens)}{result.live_token_totals_complete === false ? " · Partial" : ""}</strong></div>
+        <div><span>{result.resource ? "Generated tokens" : "New tokens"}</span><strong>{number(result.resource ? result.live_output_tokens : result.live_total_tokens)}{result.live_token_totals_complete === false ? " · Partial" : ""}</strong></div>
         <div><span>Cache outcome</span><strong>{cacheNames[result.cache_status]}</strong></div>
       </div>}
       <section className="prompt-workspace">
@@ -125,6 +133,19 @@ export default function Playground() {
           <div className="play-form">
             <textarea id="prompt" aria-label="Prompt" placeholder="Enter a prompt for the model…" value={prompt} onChange={event => setPrompt(event.target.value)}
               maxLength={8000} required spellCheck={false} rows={4}/>
+            {selection === "resource_aware" && <div className="advanced-grid">
+              <label>Inference mode<select value={mode} onChange={event => setMode(event.target.value as InferenceMode)}>
+                <option value="economy">Economy</option><option value="balanced">Balanced</option><option value="quality">Quality</option>
+              </select></label>
+              <label>Maximum output tokens<input type="number" required min={1} max={1024} step={1}
+                value={outputBudget} onChange={event => setOutputBudget(event.target.value)}/></label>
+              <label className="check"><input type="checkbox" checked={preferLatency}
+                onChange={event => setPreferLatency(event.target.checked)}/> Prefer lower latency where possible</label>
+              <p className="muted">{mode === "economy" ? "Prefer a smaller eligible model."
+                : mode === "balanced" ? "Consider the frozen router and available resources." : "Prefer the largest eligible model."}</p>
+              <p className="muted">Hardware {hardware.data?.state ?? "unavailable"}
+                {hardware.data?.temperature_c != null ? " / " + hardware.data.temperature_c + " °C" : ""}.</p>
+            </div>}
             <details className="advanced">
               <summary><Settings2 size={15}/> Advanced settings <ChevronDown size={15} className="summary-chevron"/></summary>
               <div className="advanced-grid">

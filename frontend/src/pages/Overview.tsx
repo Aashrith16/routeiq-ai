@@ -19,6 +19,7 @@ export default function Overview() {
   const {data, error, refresh, loading} = useResource(loadOverview);
   const cacheLookups = data ? data.cache.exact_hits + data.cache.semantic_hits + data.cache.misses : 0;
   const hits = data ? data.cache.exact_hits + data.cache.semantic_hits : 0;
+  const resourceRequests = data?.rows.filter(row => row.routing_strategy === "resource_aware").length ?? 0;
   const buckets = new Map<number, {count: number; latency: number}>();
   for (const row of data?.rows ?? []) {
     const bucket = Math.floor(Date.parse(row.timestamp) / 300000) * 300000;
@@ -90,7 +91,7 @@ export default function Overview() {
         </section>
       </div>
       <Architecture/>
-      <section className="surface"><PanelHeading title="Recent requests" detail="Live application history"
+      <section className="surface"><PanelHeading title="Recent requests" detail={resourceRequests ? "Live application history · " + number(resourceRequests) + " resource-aware in the latest sample" : "Live application history"}
         action={<Link className="button" to="/traces">View routing traces</Link>}/>
         <RequestTable rows={data.rows.slice(0, 6)} compact/>
       </section>

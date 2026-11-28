@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from time import perf_counter
 
@@ -35,7 +36,16 @@ def format_valid(response, expected, required_fields=()):
     return True
 
 
-def generate(provider, body, installed, routing, attempts, before_attempt=None):
+def generation_prompt(body):
+    prompt = body.prompt
+    if body.expected_format is not None:
+        prompt = f"{prompt}\n\n{FORMAT_INSTRUCTIONS[body.expected_format]}"
+        if body.required_fields:
+            prompt += f" Required top-level keys: {json.dumps(body.required_fields, ensure_ascii=False)}."
+    return prompt
+
+
+def generate(provider, body, installed, routing, attempts, before_attempt=None, *, admit_model=None, budget=None, monitor=None):
     selected = routing.selected_model
     allow_fallback = body.fallback if body.fallback is not None else body.model == "auto"
     available = [model for model in MODELS if model in installed]
@@ -44,11 +54,8 @@ def generate(provider, body, installed, routing, attempts, before_attempt=None):
         if not allow_fallback or not pending:
             raise ProviderError("model_unavailable", "No requested compatible model is available", 503)
         routing.fallback_reasons.append(f"{selected}:model_unavailable")
-    prompt = body.prompt
-    if body.expected_format is not None:
-        prompt = f"{prompt}\n\n{FORMAT_INSTRUCTIONS[body.expected_format]}"
-        if body.required_fields:
-            prompt += f" Required top-level keys: {json.dumps(body.required_fields, ensure_ascii=False)}."
+    prompt = generation_prompt(body)
+    remaining = budget
     last_error = None
     while pending and len(attempts) < MAX_ATTEMPTS:
         if before_attempt is not None:
@@ -57,12 +64,20 @@ def generate(provider, body, installed, routing, attempts, before_attempt=None):
             except (RuntimeError, OSError, TimeoutError) as error:
                 raise ProviderError("gpu_safety_stop", "GPU cooling or thermal monitoring needs attention", 503) from error
         model = pending.pop(0)
+        if admit_model is not None:
+            admit_model(model)
+        if remaining is not None and remaining < 1:
+            raise ProviderError("output_budget_exhausted", "No output budget remains for another attempt", 422)
         telemetry = Telemetry()
         timestamp = datetime.now(timezone.utc).isoformat()
         started = perf_counter()
         quality_failure = False
         try:
-            response, telemetry = provider.chat(model, prompt)
+            options = {} if remaining is None else {"output_limit": remaining}
+            if remaining is not None:
+                routing.resource["effective_provider_limit"] = remaining
+            with monitor() if monitor else nullcontext():
+                response, telemetry = provider.chat(model, prompt, **options)
             if not format_valid(response, body.expected_format, body.required_fields) or (
                 body.expected_format is not None and telemetry.done_reason == "length"
             ):
@@ -79,6 +94,12 @@ def generate(provider, body, installed, routing, attempts, before_attempt=None):
             error_code=last_error.code if last_error else None,
             error_message=str(last_error) if last_error else None,
         ))
+        if remaining is not None:
+            measured = telemetry.output_tokens
+            remaining = max(0, remaining - measured) if measured is not None else 0
+            routing.resource["remaining_budget"] = remaining
+            if measured is not None and measured > options["output_limit"]:
+                raise ProviderError("provider_budget_violation", "Provider exceeded its output limit", 502)
         if last_error is None:
             return response, telemetry
         if quality_failure:

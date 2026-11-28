@@ -2,7 +2,7 @@ import logging
 import sqlite3
 from ipaddress import ip_address
 from secrets import compare_digest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from threading import Lock
 from time import perf_counter
@@ -17,10 +17,11 @@ from backend.ml.router import LABELS, load_router
 from .cache import ResponseCache, digest, faiss_module, public_intent
 from .config import DAY2_ARTIFACTS, DAY3_ARTIFACTS, MODELS, Settings
 from .database import Database
-from .generation import account_tokens, generate
+from .generation import account_tokens, generate, generation_prompt
 from .inference import OllamaProvider, ProviderError
+from .resources import ResourceMonitor, choose_model, eligibility
 from .reports import BenchmarkReport, benchmark_reports
-from .schemas import ChatRequest, ChatResponse, RequestRecord, RequestTrace, RouterInfo, RoutingMetadata, Telemetry
+from .schemas import InferenceOptions, ChatRequest, ChatResponse, RequestRecord, RequestTrace, RouterInfo, RoutingMetadata, Telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,20 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     database = Database(settings.database)
     cache = ResponseCache(database, settings)
     gate = Lock()
+    resources = ResourceMonitor()
+
+    @contextmanager
+    def admission(bounded, routing):
+        if not gate.acquire(blocking=not bounded):
+            routing.resource["queue"] = "deferred"
+            raise ProviderError("gateway_busy", "Inference is busy. Retry when the active request finishes.", 429)
+        resources.active = 1
+        try:
+            yield
+        finally:
+            resources.active = 0
+            gate.release()
+
     thermal_guard = None
     if settings.gpu_guard:
         from benchmarks.thermal import ThermalGuard
@@ -117,7 +132,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         router = request.app.state.router
         info = router.info if router else {}
         fields = {key: info[key] for key in RouterInfo.model_fields if key in info}
-        strategies = ["manual", "fixed_3b"]
+        strategies = ["manual", "fixed_3b", "resource_aware"]
         if router:
             strategies.append("ml")
         if request.app.state.reference:
@@ -131,6 +146,10 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         installed = request.app.state.provider.installed()
         return {"models": [{"name": model, "available": model in installed} for model in MODELS]}
 
+    @app.get("/api/v1/resources")
+    def resource_status(request: Request):
+        return resources.read(request.app.state.provider)
+
     @app.post("/api/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest, request: Request):
         provider = request.app.state.provider
@@ -138,14 +157,32 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         routing = RoutingMetadata(routing_strategy=body.strategy if body.model == "auto" else "manual")
         failure = None
         attempts = []
+        resource_mode = body.strategy == "resource_aware"
+        budget = None
+        admit_model = None
+        if resource_mode:
+            options = body.inference or InferenceOptions()
+            routing.resource = options.model_dump() | {"queue": "no_wait"}
         try:
+            if body.inference is not None and not resource_mode:
+                raise ProviderError("invalid_inference_options", "Inference options require resource-aware routing", 422)
+            if resource_mode and body.model != "auto":
+                raise ProviderError("invalid_inference_options", "Resource-aware routing requires model auto", 422)
+            if resource_mode:
+                budget = options.max_output_tokens
+                estimated = len(generation_prompt(body).encode("utf-8")) + 128
+                routing.resource.update(input_token_estimate=estimated, remaining_budget=budget,
+                                        estimate_method="UTF-8 bytes plus 128 template reserve")
+                if budget > settings.max_tokens or estimated + budget > settings.context_size:
+                    raise ProviderError("context_budget_exceeded", "Prompt and output budget exceed configured limits", 422)
+
             if body.model not in (*MODELS, "auto"):
                 raise ProviderError("unsupported_model", "Select a supported model", 400)
             if (body.cascade and body.expected_format is None) or (body.model != "auto" and body.strategy != "ml"):
                 raise ProviderError("invalid_request", "Cascade needs a format and strategy needs model auto", 422)
             if body.required_fields and body.expected_format != "json_object":
                 raise ProviderError("invalid_request", "Required fields need JSON object format", 422)
-            with gate:
+            with admission(resource_mode, routing):
                 selected_model = body.model
                 artifact = None
                 if body.model == "auto" and body.strategy == "fixed_3b":
@@ -153,21 +190,47 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                     routing.routing_explanation = "Fixed Qwen 3B baseline"
                 elif body.model == "auto":
                     router = request.app.state.reference if body.strategy == "day2_reference" else request.app.state.router
-                    if router is None:
+                    if router is None and not resource_mode:
                         raise ProviderError("router_unavailable", "Automatic routing is unavailable", 503)
                     decision_started = perf_counter()
                     try:
-                        selected_model, label, confidence, explanation = router.decide(body.prompt)
+                        selected_model, label, confidence, explanation = (router.decide(body.prompt) if router
+                            else (None, None, None, "Frozen router unavailable"))
                     except Exception as exc:
                         logger.warning("Router prediction failed (%s)", type(exc).__name__)
                         raise ProviderError("routing_failed", "Automatic routing failed", 503) from None
                     routing = RoutingMetadata(
-                        routing_strategy=body.strategy, predicted_complexity=label, router_confidence=confidence,
-                        confidence_calibration=router.info.get("calibration"),
+                        resource=routing.resource, routing_strategy=body.strategy, predicted_complexity=label, router_confidence=confidence,
+                        confidence_calibration=router.info.get("calibration") if router else None,
                         selected_model=selected_model, routing_explanation=explanation,
                         routing_duration_ms=(perf_counter() - decision_started) * 1000,
                     )
-                    artifact = router.info.get("artifact_sha256")
+                    artifact = router.info.get("artifact_sha256") if router else None
+                if resource_mode:
+                    installed = provider.installed()
+                    recommendation = selected_model
+
+                    def refresh_eligibility(fresh=False):
+                        snapshot = resources.read(provider, fresh=fresh)
+                        decisions = eligibility(snapshot, installed, settings.context_size)
+                        routing.resource.update(hardware=snapshot, eligibility=decisions)
+                        return decisions
+
+                    def admit_model(model):
+                        decisions = refresh_eligibility(fresh=True)
+                        if not decisions[model]["eligible"]:
+                            raise ProviderError("resource_deferred", f"Dispatch deferred: {decisions[model]['reason']}", 503)
+
+                    decisions = refresh_eligibility()
+                    selected_model = choose_model(decisions, recommendation, options.mode, options.prefer_latency)
+                    routing.resource["ml_recommendation"] = recommendation
+                    if selected_model is None:
+                        state = routing.resource["hardware"]["state"]
+                        raise ProviderError("resource_deferred", f"No eligible model. Hardware state: {state}.", 503)
+                    routing.routing_explanation = (
+                        f"{options.mode.title()} selected {selected_model} among eligible models"
+                        + (" with best-effort residency preference" if options.prefer_latency else "")
+                    )
                 else:
                     routing.routing_explanation = "Model explicitly selected by the caller"
                 routing.selected_model = selected_model
@@ -181,7 +244,8 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                     if catalog.get(selected_model):
                         scope = digest([1, settings.ollama_url, routing.routing_strategy, artifact, selected_model,
                                         catalog[selected_model], settings.context_size,
-                                        settings.max_tokens, settings.temperature])
+                                        settings.max_tokens, settings.temperature]
+                                       + ([2, options.model_dump()] if resource_mode else []))
                 else:
                     installed = provider.installed()
                 cached, vector = None, None
@@ -193,6 +257,11 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                     routing.cache_similarity = similarity
                     routing.embedding_duration_ms = embed_ms
                     routing.cache_status = ("semantic_hit" if similarity is not None else "exact_hit") if cached else "miss"
+                if cached and resource_mode:
+                    cached_usage = Telemetry.model_validate_json(cached["origin"]).output_tokens
+                    if cached_usage is None or cached_usage > budget:
+                        cached = None
+                        routing.cache_status = "miss"
                 if cached:
                     origin = Telemetry.model_validate_json(cached["origin"])
                     routing.cached_original_tokens = origin.total_tokens
@@ -201,10 +270,23 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                                           output_tokens=0, total_tokens=0)
                     response = cached["response"]
                 else:
+                    def check_legacy_safety(_model):
+                        snapshot = resources.read(provider, fresh=True)
+                        if snapshot["state"] not in {"normal", "watch"}:
+                            raise ProviderError("gpu_safety_stop", f"GPU dispatch deferred: {snapshot['state']}", 503)
+
+                    guarded = (resource_mode or settings.gpu_guard or resources.stopped
+                               or resources.cooling or resources.monitor_fault)
                     response, telemetry = generate(provider, body, installed, routing, attempts,
-                                                   thermal_guard.before_request if thermal_guard else None)
+                                                   thermal_guard.before_request if thermal_guard and not resource_mode else None,
+                                                   admit_model=admit_model or (check_legacy_safety if guarded else None),
+                                                   budget=budget, monitor=resources.during_generation
+                                                   if guarded else None)
+                    if resource_mode:
+                        routing.resource["hardware_after"] = resources.read(provider, fresh=True)
                     if (scope is not None and len(attempts) == 1 and telemetry.responding_model == selected_model
-                            and telemetry.done_reason == "stop"):
+                            and telemetry.done_reason == "stop"
+                            and (not resource_mode or telemetry.output_tokens is not None)):
                         cache.insert(body.prompt, scope, intent, vector, response, telemetry)
         except ProviderError as exc:
             failure = exc

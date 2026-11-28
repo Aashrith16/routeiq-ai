@@ -3,11 +3,19 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
+class InferenceOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["economy", "balanced", "quality"] = "balanced"
+    max_output_tokens: Annotated[int, Field(strict=True, ge=1, le=1024)] = 128
+    prefer_latency: Annotated[bool, Field(strict=True)] = False
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str = Field(min_length=1, max_length=100)
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
-    strategy: Literal["ml", "fixed_3b", "day2_reference"] = "ml"
+    strategy: Literal["ml", "fixed_3b", "day2_reference", "resource_aware"] = "ml"
+    inference: InferenceOptions | None = None
     cache: Literal["off", "exact", "semantic"] = "off"
     fallback: bool | None = None
     cascade: bool = False
@@ -31,7 +39,7 @@ class Telemetry(BaseModel):
 
 
 class RoutingMetadata(BaseModel):
-    routing_strategy: Literal["manual", "ml", "fixed_3b", "day2_reference"] = "manual"
+    routing_strategy: Literal["manual", "ml", "fixed_3b", "day2_reference", "resource_aware"] = "manual"
     predicted_complexity: Literal["easy", "medium", "hard", "unresolved"] | None = None
     router_confidence: float | None = Field(default=None, ge=0, le=1)
     confidence_calibration: str | None = None
@@ -44,6 +52,7 @@ class RoutingMetadata(BaseModel):
     embedding_duration_ms: float | None = None
     cached_original_tokens: int | None = None
     cached_responding_model: str | None = None
+    resource: dict[str, Any] | None = None
     attempt_count: int = 0
     escalation_reasons: list[str] = Field(default_factory=list)
     fallback_reasons: list[str] = Field(default_factory=list)

@@ -1,5 +1,9 @@
 # Project status
 
+## Day 7 resource-aware inference
+
+V2 adds an opt-in resource-aware strategy and provider-enforced cumulative output budgets. One guarded Economy request returned 42 from Qwen 1.5B using 3 of 8 allowed output tokens. The gateway measured 7,956.1 ms wall latency and 6,991.7 ms of model load. Before and after samples were 56 and 61 degrees C with no active slowdown in either snapshot. No sustained generation or held-out evaluation ran. The isolated v2 deployment uses port 8081 and the stable workspace remains on port 8080. [Day 7 design and verification](README.md#day-7-resource-aware-inference)
+
 ## Day 6 Windows Docker deployment
 
 The Obsidian Chrome workspace runs in a healthy Docker Desktop container using the existing image `routeiq-workspace:local` (`4caeec110609`). The Windows gateway retains Ollama, SQLite, router artifacts and GPU monitoring. Nginx config, all six SPA entry points, proxied health, benchmark coverage, origin checks and cache authorization passed deployment verification. Edge rendered the partial results in the deployed Benchmark Lab at desktop and mobile widths. Day 5 remains partial and no new inference was run. [Deployment runbook](README.md#day-6-windows-docker-deployment)

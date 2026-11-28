@@ -56,6 +56,7 @@ class NativeCall:
     provider: "OllamaProvider"
     keep_alive: str
     seed: int | None = None
+    output_limit: int | None = None
     telemetry: Telemetry | None = None
     error: ProviderError | None = None
 
@@ -80,7 +81,7 @@ class NativeOllamaHandler(litellm.CustomLLM):
                     "keep_alive": call.keep_alive,
                     "options": {
                         "num_ctx": settings.context_size,
-                        "num_predict": settings.max_tokens,
+                        "num_predict": call.output_limit if call.output_limit is not None else settings.max_tokens,
                         "temperature": settings.temperature,
                         **({"seed": call.seed} if call.seed is not None else {}),
                     },
@@ -149,8 +150,8 @@ class OllamaProvider:
     def installed(self) -> set[str]:
         return set(self.catalog())
 
-    def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None) -> tuple[str, Telemetry]:
-        call = NativeCall(self, keep_alive, seed)
+    def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None, *, output_limit: int | None = None) -> tuple[str, Telemetry]:
+        call = NativeCall(self, keep_alive, seed, output_limit)
         token = active_call.set(call)
         try:
             response = litellm.completion(

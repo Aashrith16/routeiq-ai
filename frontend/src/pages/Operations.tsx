@@ -182,11 +182,11 @@ export function CachePage() {
 
 const readable = <T,>(value: PromiseSettledResult<T>) => value.status === "fulfilled" ? value.value : undefined;
 async function loadSystem(signal: AbortSignal) {
-  const [health, models, router, summary, cache] = await Promise.allSettled([
-    api.health(signal), api.models(signal), api.router(signal), api.summary(signal), api.cache(signal),
+  const [health, models, router, summary, cache, hardware] = await Promise.allSettled([
+    api.health(signal), api.models(signal), api.router(signal), api.summary(signal), api.cache(signal), api.resources(signal),
   ]);
   return {health: readable(health), models: readable(models)?.models, router: readable(router), summary: readable(summary),
-    cache: readable(cache), issue: health.status === "rejected" ? (health.reason as Error).message : undefined};
+    cache: readable(cache), hardware: readable(hardware), issue: health.status === "rejected" ? (health.reason as Error).message : undefined};
 }
 export function HealthPage() {
   const {data, loading, refresh} = useResource(loadSystem);
@@ -215,6 +215,17 @@ export function HealthPage() {
           <div><dt>Training samples</dt><dd className="tabular">{number(data.router?.training_samples)}</dd></div>
           <div><dt>Confidence calibration</dt><dd>{data.router?.calibration === "none" ? "Uncalibrated" : data.router?.calibration ?? unknown}</dd></div>
         </dl></section>
+      <section className="surface system-models"><PanelHeading title="Inference resources" detail="Latest on-demand GPU and Ollama sample"/>
+        <dl className="system-list">
+          <div><dt>Thermal state</dt><dd>{data.hardware?.state ?? unknown}</dd></div>
+          <div><dt>GPU temperature</dt><dd>{data.hardware?.temperature_c == null ? unknown : data.hardware.temperature_c + " °C"}</dd></div>
+          <div><dt>VRAM used / total</dt><dd>{data.hardware?.used_mib == null ? unknown : number(data.hardware.used_mib) + " / " + number(data.hardware.total_mib) + " MiB"}</dd></div>
+          <div><dt>GPU utilization</dt><dd>{data.hardware?.utilization_pct == null ? unknown : data.hardware.utilization_pct + "%"}</dd></div>
+          <div><dt>Resident models</dt><dd>{data.hardware?.resident?.map(item => modelName(item.model)).join(", ") || (data.hardware?.resident ? "None" : unknown)}</dd></div>
+          <div><dt>Sample time</dt><dd>{data.hardware?.timestamp ? new Date(data.hardware.timestamp).toLocaleTimeString() : unknown}</dd></div>
+          <div><dt>Active requests</dt><dd>{number(data.hardware?.active_requests)}</dd></div>
+        </dl>
+      </section>
       <section className="surface system-models"><PanelHeading title="Model availability" detail="Configured Qwen models reported by Ollama"/>
         {data.models?.length ? <dl className="system-list">{data.models.map(model => <div key={model.name}>
           <dt>{modelName(model.name)} <span className="muted tabular">{model.name}</span></dt>

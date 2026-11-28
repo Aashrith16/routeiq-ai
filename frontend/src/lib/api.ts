@@ -1,4 +1,4 @@
-import type { Benchmark, CacheStats, ChatPayload, ChatResponse, Health, ModelAvailability, ModelMetric,
+import type { Benchmark, CacheStats, ChatPayload, ChatResponse, Hardware, Health, ModelAvailability, ModelMetric,
   RequestRecord, RouterInfo, Summary, Trace } from "../types";
 
 export class ApiError extends Error {
@@ -28,6 +28,7 @@ async function request<T>(path: string, options: RequestInit = {}, timeout = 120
 
 const prefix = "/api/v1";
 export const api = {
+  resources: (signal?: AbortSignal) => request<Hardware>(prefix + "/resources", { signal }),
   health: (signal?: AbortSignal) => request<Health>("/health", { signal }),
   summary: (signal?: AbortSignal) => request<Summary>(prefix + "/metrics/summary", { signal }),
   requests: (limit: number, offset = 0, signal?: AbortSignal) =>

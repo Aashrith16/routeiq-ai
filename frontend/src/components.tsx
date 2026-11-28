@@ -12,6 +12,7 @@ export const date = (value: string) => new Date(value).toLocaleString(undefined,
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
 export const strategies: Record<Strategy, string> = {
+  resource_aware: "Resource-aware",
   manual: "Manual", ml: "Experimental ML", fixed_3b: "Fixed 3B", day2_reference: "Day 2 reference",
 };
 export const cacheNames: Record<CacheStatus, string> = {
@@ -89,6 +90,17 @@ export function RequestDetails({row}: {row: RequestRecord}) {
       ["Initially selected", modelName(row.selected_model)], ["Responding model", modelName(row.responding_model)],
       ["Routing duration", ms(row.routing_duration_ms)], ["Attempts", number(row.attempt_count)],
     ]}/>{row.routing_explanation && <p className="muted route-explanation">{row.routing_explanation}</p>}</DetailGroup>
+    {row.resource && <DetailGroup title="Resource admission"><Details items={[
+      ["Inference mode", row.resource.mode], ["ML recommendation", modelName(row.resource.ml_recommendation)],
+      ["Requested output limit", number(row.resource.max_output_tokens)],
+      ["Effective provider limit", number(row.resource.effective_provider_limit)],
+      ["Estimated prompt tokens", number(row.resource.input_token_estimate)],
+      ["Remaining output budget", number(row.resource.remaining_budget)],
+      ["Queue outcome", row.resource.queue], ["Thermal state", row.resource.hardware?.state],
+      ["Post-generation thermal state", row.resource.hardware_after?.state],
+      ...Object.entries(row.resource.eligibility ?? {}).map(([model, check]): [string, string] =>
+        [modelName(model), check.eligible ? (check.resident ? "Eligible / resident" : "Eligible / load required") : (check.reason ?? unknown).replaceAll("_", " ")]),
+    ]}/></DetailGroup>}
     <DetailGroup title="Timing and tokens"><Details items={[
       ["Gateway request latency", ms(row.latency_ms)], ["Model load", ms(row.load_ms)],
       ["Prompt evaluation", ms(row.prompt_eval_ms)], ["Generation", ms(row.generation_ms)],

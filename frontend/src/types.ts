@@ -1,5 +1,5 @@
 export type CacheStatus = "bypass" | "miss" | "exact_hit" | "semantic_hit";
-export type Strategy = "manual" | "ml" | "fixed_3b" | "day2_reference";
+export type Strategy = "manual" | "ml" | "fixed_3b" | "day2_reference" | "resource_aware";
 export type RequestStatus = "success" | "failure";
 
 export interface Telemetry {
@@ -14,6 +14,20 @@ export interface Telemetry {
   generation_ms: number | null;
   tokens_per_second: number | null;
 }
+export type InferenceMode = "economy" | "balanced" | "quality";
+export interface InferenceOptions { mode: InferenceMode; max_output_tokens: number; prefer_latency: boolean }
+export interface Hardware {
+  timestamp: string; state: string; age_seconds: number; active_requests: number;
+  temperature_c: number | null; utilization_pct: number | null; total_mib: number | null;
+  used_mib: number | null; free_mib: number | null; throttled: boolean | null;
+  resident: {model: string}[] | null; error: string | null;
+}
+export interface ResourceTrace extends InferenceOptions {
+  queue: string; input_token_estimate?: number; remaining_budget?: number;
+  effective_provider_limit?: number; ml_recommendation?: string | null; hardware?: Hardware;
+  hardware_after?: Hardware;
+  eligibility?: Record<string, {eligible: boolean; reason: string | null; resident: boolean; reserve_mib: number}>;
+}
 export interface RequestRecord extends Telemetry {
   request_id: string;
   requested_model: string;
@@ -23,6 +37,7 @@ export interface RequestRecord extends Telemetry {
   error_code: string | null;
   error_message: string | null;
   routing_strategy: Strategy;
+  resource?: ResourceTrace | null;
   predicted_complexity: string | null;
   router_confidence: number | null;
   confidence_calibration: string | null;
@@ -57,6 +72,7 @@ export interface ChatPayload {
   model: string;
   prompt: string;
   strategy?: Exclude<Strategy, "manual">;
+  inference?: InferenceOptions;
   cache?: "off" | "exact" | "semantic";
   fallback?: boolean;
   cascade?: boolean;

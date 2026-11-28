@@ -163,7 +163,7 @@ The refinement audits saved outputs without modifying the Day 2 artifact or resc
 
 The held-out run is partial after two thermal stops. The latest stop detected active slowdown at 52?55 ?C. The [technical report](data/day5/final-report.md) documents the measured coverage, paired routing results, probe methodology, and remaining work. [Frozen configuration](data/day5/manifest.json) ? [Routing results](data/day5/routing-results.json)
 
-Use the existing Windows virtual environment and local model cache. Avoid other Ollama users during an evaluation. Keep the existing immutable Day 2 dataset, pilot sample, and Day 2 and Day 3 router artifacts in place.
+Use the Day 6 stable source checkpoint for Day 5 reproduction. The v2 branch changes the live gateway sources and intentionally fails the frozen Day 5 source fingerprint check. Use the existing Windows virtual environment and local model cache. Avoid other Ollama users during an evaluation. Keep the existing immutable Day 2 dataset, pilot sample, and Day 2 and Day 3 router artifacts in place.
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
@@ -207,3 +207,34 @@ Build with `docker compose build workspace` if the image is missing or the front
 ### Backend containerization assessment
 
 Docker Desktop's WSL 2 backend supports NVIDIA GPU passthrough, so full containerization is technically possible. An isolated telemetry-only probe accepted the GPU request but could not execute `nvidia-smi` in the existing Alpine workspace image. It did not validate active-thermal flag parity. A Linux gateway deployment would also require validating the frozen router's pinned dependency and encoder versions, mounting trusted router artifacts and persistent SQLite storage, and keeping Ollama and the guarded inference path on an isolated network. Keep the Windows gateway for Day 6 because its existing monitoring path is available and the proxy was verified end to end. [Docker Desktop GPU support](https://docs.docker.com/desktop/features/gpu/)
+
+
+## Day 7 resource-aware inference
+
+Fixed 3B remains the Playground default. Resource-aware is a separate opt-in strategy. A single gateway dispatch gate serializes inference. Resource-aware requests do not wait behind active work and return HTTP 429 with `gateway_busy`. The frozen router supplies a model recommendation with uncalibrated confidence. If the router artifact is unavailable, policy ranking can proceed without its recommendation.
+
+The hardware sampler uses bounded NVIDIA commands and Ollama residency queries in synchronous FastAPI workers. A fresh sample is required immediately before every resource-aware provider attempt. The monitor samples active inference roughly once a second and uses a shorter cache interval at 70 degrees C. At 80 degrees C admission pauses until cooling to 69 degrees C. At 85 degrees C or active thermal slowdown the process latches a stop. Active monitoring faults also inhibit further dispatch. Review cooling and flags before a deliberate gateway restart. Native in-flight calls may finish and still report their measured usage. Legacy requests also obey the safety state in guarded deployments and after this process observes a stop, cooling state, or active monitoring fault.
+
+Eligibility uses installed models, observed thermal state, available VRAM, observed fully loaded weights, and conservative configured reserves. Cold reserves for 1.5B, 3B and 7B are 2,304, 4,096 and 6,912 MiB plus 768 MiB per 2,048 context tokens. The KV reserve also applies to resident models. These are estimates. Economy prefers the smallest eligible model. Balanced prefers the frozen recommendation and then resident smaller models. Quality prefers the largest eligible model. The best-effort latency preference ranks eligible resident models first in Economy and Balanced. Quality retains capability ordering. There is no latency guarantee.
+
+```json
+{
+  "model": "auto",
+  "strategy": "resource_aware",
+  "prompt": "Reply with only the integer 42.",
+  "inference": {"mode": "economy", "max_output_tokens": 8, "prefer_latency": false},
+  "fallback": false
+}
+```
+
+POST this request to `/api/v1/chat`. The response includes `resource` metadata with eligibility, hardware snapshots and provider limit. The live eight-token probe returned model `qwen2.5:1.5b`, generated 3 output tokens and had 5 output tokens remaining. `GET /api/v1/resources` reports current dispatch state, sample age, temperature, VRAM and residency. Missing measurements return unavailable or null. Model timing and output totals remain provider measurements.
+
+Prompt admission estimates tokens conservatively using UTF-8 bytes plus 128 tokens for the chat template, including generated format instructions. It rejects overflow instead of truncating user text. The requested budget cannot exceed the gateway generation cap. Ollama receives each attempt's remaining budget as `num_predict`. Retries subtract provider-measured output. Unknown usage consumes the remaining allowance for retry purposes, while actual usage remains unavailable. The provider response and attempt records report actual usage when available.
+
+Resource-aware cache scope includes the selected model digest, artifact, deployment generation settings and inference options. Reuse requires a recorded output count within the request budget. Incomplete responses stay out of cache. Existing cache entries and semantic intent checks remain in place. Resource-aware requests currently require safe admission before cache lookup. Legacy cache behavior remains available. Traces use the existing SQLite routing metadata column and omit prompt and response bodies.
+
+### Development verification
+
+Use the Windows virtual environment and the same offline cache variables as the Day 6 launcher. Set `ROUTEIQ_DATABASE=data/day7/gateway.sqlite3` and `ROUTEIQ_GPU_GUARD=true`. Launch `python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8787 --workers 1 --no-proxy-headers`, then run `docker compose -f compose.v2.yaml up -d --build --wait`. The development UI uses port 8081 and the separate image tag `routeiq-workspace:v2-dev`. The stable port 8080 and its tag remain separate. Keep other Ollama clients idle during live verification because the dispatch gate is process-local.
+
+Run `python -m unittest discover -s backend/tests` and the stable `python deploy/smoke.py -v` regression checks. Day 7 policy tests simulate thermal transitions, missing and stale telemetry, capacity, residency, retry budgeting, cache separation and queueing. The single real probe only verified the small-model path and the provider limit. It does not establish changes in accuracy, energy, throughput, or cost.
