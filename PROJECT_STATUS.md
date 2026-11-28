@@ -1,5 +1,9 @@
 # Project status
 
+## Day 10 local release candidate
+
+The release audit applies a byte cap to legacy chat, quarantines guarded upstream timeouts before gate release, and restores Arena access from the documented local Vite origin. The stable checkpoint and frozen measurements were preserved. All 70 backend tests, three stable smoke tests, TypeScript checks and Vite build passed. The isolated v2 gateway remains paused. Edge verified all seven routes and both viewport classes. No new inference ran. The local release candidate awaits owner review, with packaging-tool advisories, CPU Torch coverage and project licensing still open. [Release audit](docs/release-audit.md) | [Evaluation evidence](docs/evaluation.md) | [Demo](docs/demo.md)
+
 ## Day 9 Model Arena
 
 The v2 workspace adds Model Arena as its seventh route. The Arena saves comparison sessions and per-model results, shares the gateway admission and telemetry path, and supports cancellation, history, and CSV or JSON export. The Day 9 launcher sets a thermal pause before startup.

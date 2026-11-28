@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 from backend.ml.router import LABELS, load_router
 
 from .compatibility import ALIASES, Completion, bounded_body, compatible_error, completion_json, openai_encoder
@@ -107,6 +108,26 @@ def create_app(settings=None, provider_factory=OllamaProvider):
             app.state.provider.close()
 
     app = FastAPI(title="RouteIQ AI", version="0.4.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def bound_legacy_chat(request, call_next):
+        if request.method == "POST" and request.url.path.rstrip("/") == "/api/v1/chat":
+            # A bounded pre-read keeps the legacy route's Pydantic/OpenAPI contract.
+            # Starlette replays the cached body to the endpoint.
+            length = 0
+            parts = []
+            try:
+                async for chunk in request.stream():
+                    length += len(chunk)
+                    if length > settings.request_max_bytes:
+                        return error("request_too_large", "Request body exceeds the configured byte limit",
+                                     413, request.state.request_id)
+                    parts.append(chunk)
+            except ClientDisconnect:
+                return error("client_disconnected", "Client disconnected before sending the body",
+                             400, request.state.request_id)
+            request._body = b"".join(parts)
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request, call_next):
@@ -433,8 +454,9 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ProviderError("arena_host_forbidden", "Use the local workspace to access comparisons", 403)
         origin = request.headers.get("origin")
-        if origin and origin not in {"http://127.0.0.1:8081", "http://localhost:8081",
-                                     "http://127.0.0.1:8789", "http://localhost:8789"}:
+        allowed_origins = {f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
+                           for port in (4173, 5173, 8000, 8081, 8789)}
+        if origin and origin not in allowed_origins:
             raise ProviderError("arena_origin_forbidden", "Use the local workspace to change comparisons", 403)
 
     @app.post("/api/v1/comparisons", status_code=201)
@@ -486,8 +508,6 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                                 comparison_check=cancellation)
             except ProviderError as exc:
                 if exc.code in {"ollama_timeout", "ollama_unreachable", "provider_error"}:
-                    with resources.lock:
-                        resources.monitor_fault = True
                     if exc.code != "ollama_timeout":
                         raise ProviderError("upstream_unconfirmed", "Upstream termination is unconfirmed", 503) from exc
                 raise

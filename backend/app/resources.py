@@ -98,6 +98,11 @@ class ResourceMonitor:
         worker.start()
         try:
             yield
+        except ProviderError as exc:
+            if exc.code in {"ollama_timeout", "ollama_unreachable", "provider_error", "upstream_unconfirmed"}:
+                with self.lock:
+                    self.monitor_fault = True
+            raise
         finally:
             stop.set()
             worker.join()

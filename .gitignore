@@ -32,3 +32,10 @@ models/
 *.log
 tmp/
 temp/
+
+# Local credentials and user-initiated Arena exports.
+.venv-*/
+*.pfx
+*.p12
+routeiq-comparison-*.csv
+routeiq-comparison-*.json

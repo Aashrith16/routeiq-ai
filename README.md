@@ -1,14 +1,18 @@
 # RouteIQ AI
 
-RouteIQ AI is a local inference gateway for measuring the quality and performance trade-offs between language models. Sending every request to one model can spend more inference time than a workload needs. The project will use supervised routing, semantic caching, and cascading to test whether smaller models can handle suitable prompts while preserving answer quality.
+RouteIQ AI is a local LLM gateway and evaluation workspace. It measures the quality and latency trade-off between fixed Qwen model choices and supervised routing, and provides a way to inspect time, token usage, cache reuse, and hardware admission on a single Windows machine.
 
-The FastAPI gateway provides manual Qwen selection, an experimental supervised router, a named fixed 3B baseline, and SQLite inference history. The React workspace exposes live activity, prompt execution, traces, cache controls, benchmark artifacts, and system health. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for measured results.
+The v2 release candidate includes fixed and opt-in resource-aware routing, exact and FAISS semantic caching, bounded retries and format escalation, native streaming, a local OpenAI-compatible API, and a recorded Model Arena. It uses Python 3.12, FastAPI, Ollama, LiteLLM, SQLite, scikit-learn, Sentence Transformers, FAISS, React, TypeScript, Vite, Nginx, and Docker Compose.
+
+![Model Arena showing genuine recorded held-out results](docs/screenshots/arena.png)
+
+[Architecture](docs/architecture.md) | [Evaluation evidence](docs/evaluation.md) | [Release audit](docs/release-audit.md) | [Demo](docs/demo.md) | [Portfolio](docs/portfolio.md) | [Interview guide](docs/interview.md) | [Changelog](CHANGELOG.md)
 
 ## Frontend workspace
 
 RouteIQ Obsidian Chrome Edition pairs Deep Obsidian `#08080A` and Obsidian Black `#0B0B0D` with Charcoal Black `#18181B` and Graphite `#29292D` surfaces. Dark Chrome `#77777C`, Muted Chrome `#A1A1A6`, Chrome Silver `#C0C0C0`, and Light Chrome `#E8E8EC` provide structure, text, and emphasis. The variable Inter font is bundled locally with the stack `"Inter", Arial, sans-serif`. Measurements use tabular numerals and fenced programming code uses monospace. The smoked-glass sidebar, topbar, and selected panels use 14 px, 12 px, and 18 px blur respectively. Generated responses and tables use opaque surfaces. Local Edge captures are linked in the [project status](PROJECT_STATUS.md#obsidian-chrome-edition).
 
-Start the backend in a PowerShell terminal using the setup block below. In a second terminal at the repository root:
+Start the backend in a PowerShell terminal using the setup block below. Keep `ROUTEIQ_INFERENCE_PAUSED=true` for the release demonstration. In a second terminal at the repository root:
 
 ```powershell
 $env:npm_config_cache = 'D:\AI-Cache\npm'
@@ -25,15 +29,25 @@ Open [RouteIQ](http://127.0.0.1:5173/) while the backend runs on [127.0.0.1:8000
 - **Routing & traces** provides pagination, filters on the current page, and ordered attempt timing from SQLite.
 - **Semantic cache** shows actual settings and lookup activity. Configure `ROUTEIQ_CACHE_ADMIN_TOKEN` privately in the backend environment to authorize cache invalidation. Enter the token in the local confirmation dialog. The browser holds it in memory while the dialog is open.
 - **Benchmark lab** reads allowlisted Day 1–3 artifacts, with separate pilot, validation replay, and live probe views. Day 5 displays partial held-out outcomes and available probe summaries.
-- **System health** displays available service and model diagnostics. GPU telemetry remains in the separate benchmark tooling.
+- **System health** displays available service and model diagnostics. GPU telemetry includes temperature, memory, utilization, model residency, and pause state.
+- **Model Arena** shows matched historical records, comparison drafts, and exports.
 
 `GET /api/v1/metrics/requests/{request_id}` returns the request and its ordered attempts without prompt or response text. `GET /api/v1/benchmarks` exposes fixed report summaries without filesystem selectors or raw questions. The health and cache responses include SQLite readiness, gateway version, cache capabilities, and expiry settings. Live overview metrics come from the request database. Benchmark rows come from separate artifacts.
 
-The [project status](PROJECT_STATUS.md) links actual Mocha Glass Edition screenshots and lists the verified flows and viewport sizes.
+The [screenshot gallery](docs/screenshots.md) links reviewed desktop and mobile captures.
+
+## Repository layout
+
+- `backend/app` holds routing orchestration, provider adapters, telemetry, authentication, resource monitoring, and the Arena.
+- `backend/ml` holds dataset, feature, training, and frozen artifact loading code.
+- `benchmarks` contains separate pilot, validation, and held-out tooling.
+- `frontend` contains the React workspace and Nginx image.
+- `deploy` contains guarded Windows launchers and deployment smoke checks.
+- `docs` contains release evidence and the no-inference demo guide.
 
 ## Setup on Windows
 
-Use Python 3.12, the existing project virtual environment, and an Ollama server listening on loopback. The verified machine has 16 GB of RAM and an NVIDIA RTX 4060 Laptop GPU with 8 GB VRAM. Install the Ollama tags `qwen2.5:1.5b`, `qwen2.5:3b`, and `qwen2.5:7b` if they are missing. Allow roughly 8 GB for these model files plus room for dependencies and generated data.
+Use Python 3.12, Node.js 24, and an Ollama server listening on loopback. On a fresh machine, create the environment with `py -3.12 -m venv .venv`. The existing workspace reuses its environment. The verified machine has 16 GB of RAM and an NVIDIA RTX 4060 Laptop GPU with 8 GB VRAM. For a new machine, obtain the permitted model tags with `ollama pull qwen2.5:1.5b`, `ollama pull qwen2.5:3b`, and `ollama pull qwen2.5:7b`. Existing installations can reuse their cached models. Review model terms first. Allow roughly 8 GB for these model files plus room for dependencies and generated data.
 
 From the repository root, set the storage locations in each new PowerShell session. The running Ollama process reads its own environment independently of the gateway.
 
@@ -48,8 +62,12 @@ $env:CUSTOM_TIKTOKEN_CACHE_DIR = $env:TIKTOKEN_CACHE_DIR
 & .\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
 & .\.venv\Scripts\python.exe -m pip check
 & .\.venv\Scripts\python.exe -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+$env:ROUTEIQ_INFERENCE_PAUSED = 'true'
+$env:ROUTEIQ_GPU_GUARD = 'true'
 & .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
 ```
+
+Install `requirements-ml.txt` with the matching CPU PyTorch wheel index documented below for the frozen router and semantic cache.
 
 Optionally copy `.env.example` to `.env` and edit it. Environment variables override the file. Defaults are a 2,048-token context, 256 generated tokens, temperature 0.2, and a 120-second HTTP timeout. Run a single gateway worker to serialize generation and avoid competing model loads. Run the pilot with no concurrent chat traffic.
 
@@ -57,7 +75,7 @@ The tokenizer setup command fills LiteLLM's cache once. Request token counts com
 
 ## Try the API
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) or use a second terminal.
+Open [local Swagger UI](http://127.0.0.1:8000/docs) or use a second terminal. The example chat POSTs return a thermal deferral while the release pause is active.
 
 ```powershell
 $base = 'http://127.0.0.1:8000'
@@ -74,7 +92,7 @@ Invoke-RestMethod -Method Post -Uri "$base/api/v1/chat" -ContentType 'applicatio
 
 Each schema-valid chat request records a request ID, UTC timestamp, model, status, and gateway processing latency. An inference attempt is stored when model generation is called. The persisted timer covers validation, queueing, model discovery, and generation up to constructing the database record. The `Server-Timing` header measures from middleware entry through database writes and response preparation. Client-observed round-trip time also includes HTTP transport.
 
-Ollama provides model load, prompt evaluation, generation, and overall processing durations. The adapter converts nanoseconds to milliseconds and computes generation throughput as output tokens divided by generation seconds. A JSON `null` means a measurement was unavailable. Summary token sums cover recorded measurements, with complete totals counted separately. SQLite stores neither raw prompts nor generated text. Errors use a common `error` object and include a request ID.
+Ollama provides model load, prompt evaluation, generation, and overall processing durations. The adapter converts nanoseconds to milliseconds and computes generation throughput as output tokens divided by generation seconds. A JSON `null` means a measurement was unavailable. Summary token sums cover recorded measurements, with complete totals counted separately. Request traces omit prompt and response text. Opt-in caching stores eligible responses and Arena sessions store their submitted prompts, references, and saved responses. Errors use a common `error` object and include a request ID.
 
 ## Tests and pilot
 
@@ -91,7 +109,7 @@ The runner keeps the original records and answers in `data/pilot-sample.json`. I
 
 ## Train and evaluate the router
 
-Use the D-drive variables in Setup. Install the CPU PyTorch wheel first, then the remaining ML dependencies. Prime the pinned MiniLM weights once. This downloads the safetensors model and tokenizer to `HF_HOME`; training and serving subsequently use local files.
+Use the D-drive variables in Setup. This section documents earlier acquisition and training for a future authorized reproduction. The release audit performs no new inference or training. To use the existing frozen router, obtain its trusted metadata and matching model file from the owner and verify the recorded digest. Install the CPU PyTorch wheel first, then the remaining ML dependencies. Prime the pinned MiniLM weights once. This downloads the safetensors model and tokenizer to `HF_HOME`; training and serving subsequently use local files.
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu
@@ -161,7 +179,7 @@ The refinement audits saved outputs without modifying the Day 2 artifact or resc
 
 ## Day 5 scientific evaluation
 
-The held-out run is partial after two thermal stops. The latest stop detected active slowdown at 52?55 ?C. The [technical report](data/day5/final-report.md) documents the measured coverage, paired routing results, probe methodology, and remaining work. [Frozen configuration](data/day5/manifest.json) ? [Routing results](data/day5/routing-results.json)
+The held-out run is partial after two thermal stops. The latest stop detected active slowdown at 52?55 ?C. The [technical report](data/day5/final-report.md) documents the measured coverage, paired routing results, probe methodology, and remaining work. [Frozen configuration](data/day5/manifest.json) | [Routing results](data/day5/routing-results.json)
 
 Use the Day 6 stable source checkpoint for Day 5 reproduction. The v2 branch changes the live gateway sources and intentionally fails the frozen Day 5 source fingerprint check. Use the existing Windows virtual environment and local model cache. Avoid other Ollama users during an evaluation. Keep the existing immutable Day 2 dataset, pilot sample, and Day 2 and Day 3 router artifacts in place.
 
@@ -317,3 +335,8 @@ The comparison API uses the same local workspace trust boundary as the native Pl
 ```
 
 See the [Arena architecture and data lifecycle](docs/model-arena.md). Day 9 live comparisons were not verified because of the existing thermal stop. Automated execution tests use simulated providers. Only saved historical measurements appear in recorded experiment mode.
+
+
+## Future research
+
+A fresh independent test cohort can validate routing utility after thermal conditions allow collection. Further work includes calibrated confidence, stronger semantic cache correctness assessment, and cancellable provider transport with independent acknowledgement. The present evidence supports a local engineering portfolio demonstration.
