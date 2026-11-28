@@ -1,5 +1,9 @@
 # Project status
 
+## Day 5 thermal recovery
+
+The held-out benchmark is partial with 21/450 committed generations, five paired questions and four common reliable scores. SQLite integrity passed. Repeated 7B thermal stops block the balanced 50-pair milestone. The latest stop recorded active slowdown at 52?55 ?C. The original configuration and result ledger were preserved. Benchmark Lab displays recovered live, cache and cascade summaries alongside the partial held-out results. [Technical report](data/day5/final-report.md)
+
 ## Obsidian Chrome Edition
 
 - All six pages use the eight Obsidian and Chrome tones documented in the README. Operational states and chart series use labels, shapes, line patterns, and grayscale contrast. The sidebar and topbar use 80% and 83% Deep Obsidian with 14 px and 12 px blur. Selected analytics panels and the Playground toolbar use 76% Charcoal Black with 18 px blur. Glass borders use 19% Chrome Silver.

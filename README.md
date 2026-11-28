@@ -24,7 +24,7 @@ Open [RouteIQ](http://127.0.0.1:5173/) while the backend runs on [127.0.0.1:8000
 - **Playground** defaults to fixed 3B and provides separate experimental ML and manual Qwen choices. Its shared toolbar sits over the prompt, response, and result summary on desktop. The inspector provides expandable routing, timing, token, and cache details. Markdown is rendered without raw HTML. Stop waiting cancels the browser request. Ollama may still finish a submitted generation.
 - **Routing & traces** provides pagination, filters on the current page, and ordered attempt timing from SQLite.
 - **Semantic cache** shows actual settings and lookup activity. Configure `ROUTEIQ_CACHE_ADMIN_TOKEN` privately in the backend environment to authorize cache invalidation. Enter the token in the local confirmation dialog. The browser holds it in memory while the dialog is open.
-- **Benchmark lab** reads allowlisted Day 1–3 artifacts, with separate pilot, validation replay, and live probe views. Day 5 results are pending.
+- **Benchmark lab** reads allowlisted Day 1–3 artifacts, with separate pilot, validation replay, and live probe views. Day 5 displays partial held-out outcomes and available probe summaries.
 - **System health** displays available service and model diagnostics. GPU telemetry remains in the separate benchmark tooling.
 
 `GET /api/v1/metrics/requests/{request_id}` returns the request and its ordered attempts without prompt or response text. `GET /api/v1/benchmarks` exposes fixed report summaries without filesystem selectors or raw questions. The health and cache responses include SQLite readiness, gateway version, cache capabilities, and expiry settings. Live overview metrics come from the request database. Benchmark rows come from separate artifacts.
@@ -157,3 +157,26 @@ $py = '.\.venv\Scripts\python.exe'
 The labeler checks NVIDIA telemetry before every attempt, pauses periodically, and pauses on any active thermal throttling or a measured temperature at or above 80°C. It resumes after cooling to 72°C or lower with throttling cleared. If cooling fails within 45 seconds, it stops with committed results intact. The CLI exposes bounded temperature, wait, check interval, and batch settings. `ROUTEIQ_GPU_GUARD=true` enables an analogous check before each gateway inference attempt.
 
 The refinement audits saved outputs without modifying the Day 2 artifact or rescoring its historical report. Correct and incorrect require an identifiable complete answer. Truncation, parsing ambiguity, and provider failure are separately recorded and excluded from definite labels. The 150 test questions remain reserved for Day 5. Start a separate Uvicorn instance on port 8768 with `ROUTEIQ_DATABASE=data/day3/api-smoke.sqlite3` and `ROUTEIQ_GPU_GUARD=true`, then run `python -m benchmarks.day3 live` against that instance. Use a fresh database and output path for repeat measurements. [FAISS inner-product indexing](https://github.com/facebookresearch/faiss/wiki/Faiss-indexes)
+
+
+## Day 5 scientific evaluation
+
+The held-out run is partial after two thermal stops. The latest stop detected active slowdown at 52?55 ?C. The [technical report](data/day5/final-report.md) documents the measured coverage, paired routing results, probe methodology, and remaining work. [Frozen configuration](data/day5/manifest.json) ? [Routing results](data/day5/routing-results.json)
+
+Use the existing Windows virtual environment and local model cache. Avoid other Ollama users during an evaluation. Keep the existing immutable Day 2 dataset, pilot sample, and Day 2 and Day 3 router artifacts in place.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$env:HF_HOME = "D:\AI-Cache\huggingface"
+$env:HF_HUB_OFFLINE = "1"
+$env:TMP = "D:\AI-Cache\temp"
+$env:TEMP = $env:TMP
+$env:CUSTOM_TIKTOKEN_CACHE_DIR = "D:\AI-Cache\temp\tiktoken"
+$env:TIKTOKEN_CACHE_DIR = $env:CUSTOM_TIKTOKEN_CACHE_DIR
+$env:LITELLM_LOCAL_MODEL_COST_MAP = "True"
+& $py -m benchmarks.day5 report
+```
+
+After confirming stable cooling and idle model residency, resume with `& $py -m benchmarks.day5 run --model qwen2.5:7b --target-paired 50 --max-calls 1 --cooling-interval 3 --batch-size 1 --batch-pause 20`. The default milestone is the balanced first 50 questions. Use `--target-paired 150` for the full cohort. Increase the tranche size only after establishing thermal stability. Do not immediately repeat a workload that reached the stop threshold. Each completed generation commits once to `data/day5/evaluation.sqlite3`, including normal provider failures. Keep that database and the manifest together. A hard interruption may leave `data/day5/inference.lock`. Check that its recorded process has exited before moving the stale lock aside. Re-run `report` to refresh the aggregate and the local raw JSONL export. Keep question-level results and SQLite stores local.
+
+The independent gateway stages use `& $py -m benchmarks.day5_probes cache`, `cascade`, and `live`. Run one stage at a time with an idle Ollama server and separate probe databases. Retain the original logs and use fresh stage files for a new run. The Benchmark Lab reads typed public summaries through `GET /api/v1/benchmarks`.

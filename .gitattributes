@@ -1,0 +1,9 @@
+# Preserve the source bytes recorded in the Day 5 evaluation manifest.
+backend/app/*.py text eol=lf
+backend/ml/*.py text eol=lf
+benchmarks/pilot.py text eol=lf
+benchmarks/thermal.py text eol=lf
+benchmarks/day5.py -text
+benchmarks/frozen/day5.py -text
+benchmarks/frozen/day5.py whitespace=cr-at-eol
+benchmarks/day5_probes.py whitespace=-blank-at-eof

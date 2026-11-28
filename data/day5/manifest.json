@@ -1,0 +1,113 @@
+{
+  "fingerprint": "b0d4d95ceafe4f2c7d0d05e01537237f20a2c45ac73796ac395186f44aac12dd",
+  "configuration": {
+    "budgets": {
+      "cais/mmlu": 32,
+      "openai/gsm8k": 512
+    },
+    "context_size": 2048,
+    "dataset_sha256": "113b1b69d80afc4a62d807126a12fc679fdb717470b4b02f5a318b49729e72ba",
+    "keep_alive": "90s",
+    "model_digests": {
+      "qwen2.5:1.5b": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "qwen2.5:3b": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+      "qwen2.5:7b": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+    },
+    "ollama_version": "0.40.16",
+    "prompt_scoring_version": 1,
+    "seed": 42,
+    "temperature": 0.0,
+    "timeout": 120,
+    "schema": 1,
+    "base_checkpoint": "0cd7145",
+    "split_manifest": "2bc83d61f08defbeb9b03607eeeacabae137146ff6be48b7013cf1dd3270f151",
+    "pilot_sha256": "190f0467db5646c92c8a1ddd56ef9d98d6766a8dfba5879fba6dee863b44e67e",
+    "scorer": "Day 3 audited v3",
+    "router_replay_input": "question_text without task instruction or answer",
+    "sample_order": "stratified seeded interleave; model-major blocks of eight",
+    "bootstrap_seed": 42,
+    "thermal": {
+      "limit": 80,
+      "cool_to": 69,
+      "interval": 3,
+      "batch": 8,
+      "pause": 12,
+      "stop": 85,
+      "active_sampling_seconds": 1
+    },
+    "software": {
+      "litellm": "1.111.0",
+      "fastapi": "0.165.0",
+      "scikit-learn": "1.9.1",
+      "torch": "2.15.0+cpu",
+      "sentence-transformers": "6.3.0",
+      "faiss-cpu": "1.16.0"
+    },
+    "python": "3.12.6",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cache": {
+      "cache_similarity": 0.89,
+      "cache_ttl": 3600,
+      "cache_max_entries": 256,
+      "cache_max_response_bytes": 16384
+    },
+    "revisions": {
+      "backend/ml/dataset.py": "f5191680f79dc52adbcbb07937e9def32da97d5ba1c0a64483f9960d6b64082d",
+      "backend/ml/features.py": "fd447ec39176fea9071bef82047ba9e825baf606672ff0f623e645c2c5551b9b",
+      "backend/ml/router.py": "e6197bdc461f32bd806231b77458998e964abc93e8e930be6b911d1665dcf310",
+      "backend/ml/train.py": "a18c9269d77c53e61ac1cdcbb7a455fec8509f18947ca067deae00d2e9e08f29",
+      "backend/ml/refine.py": "2854fbc4e0ca6b02f487abd1e2cd8f0bec900adaf7fa2de6ba37c104f91edc0a",
+      "benchmarks/pilot.py": "63f7d81d06aab765366d1e84692d2d865bc454603822ca5e8c592111308fc59f",
+      "benchmarks/thermal.py": "600c27580a11523a5fe1459e0f4e4d6e66dc136708b7ab860de7ff107e4ef927",
+      "backend/app/cache.py": "e46c1dfd1e2f839442bf56c4f1b054412aa9bfd1321a31e4ac3e99a8cd758cd0",
+      "backend/app/generation.py": "03dc0278860fc8ef789b11897d3b85e4c86d7b3506f8f2d08c2004f5d7a8187f",
+      "backend/app/main.py": "f6ff509347194e8c7e5dfd12cf5d14033f4b834e1faacc06b4a0023db73cca3f",
+      "backend/app/inference.py": "0452c284385b49943f98fffa336b9ab26282251659912899a174e0f18da1498e",
+      "benchmarks/day5.py": "e19b9a87a83dc2e630377ae6bc2e2afe5c88b1477f914e425050903de1c96a7d"
+    },
+    "artifacts": [
+      {
+        "metadata_sha256": "2b5f7a15f4d79a5a8781351b53a02fcf2fe390b95cb63fda3094cd242dbf7eac",
+        "artifact_sha256": "1ebb39523f3d1831c332cfbb3f30de3b50629fb1e54917ca720d29253d1fbf0f",
+        "artifact_version": 1,
+        "policy": {
+          "confidence_floor": 0.65,
+          "correctness_threshold": null,
+          "resource_order": [
+            "qwen2.5:1.5b",
+            "qwen2.5:3b",
+            "qwen2.5:7b"
+          ]
+        },
+        "label_mapping": [
+          "easy",
+          "medium",
+          "hard",
+          "unresolved"
+        ],
+        "embedding_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      },
+      {
+        "metadata_sha256": "935512f1ab99fef3330fb2c2195ce4c664f0951575d14e5a23c212720f6669dd",
+        "artifact_sha256": "959e95cbde997fc2a04cfad9d80aa78ffcaeb457cb163b60ef58355b102a07ad",
+        "artifact_version": 1,
+        "policy": {
+          "fallback": "qwen2.5:7b",
+          "confidence_floor": 0.35,
+          "correctness_threshold": null,
+          "resource_order": [
+            "qwen2.5:1.5b",
+            "qwen2.5:3b",
+            "qwen2.5:7b"
+          ]
+        },
+        "label_mapping": [
+          "easy",
+          "medium",
+          "hard"
+        ],
+        "embedding_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      }
+    ]
+  }
+}

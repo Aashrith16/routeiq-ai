@@ -1,0 +1,26 @@
+{
+  "script_sha256": "d98c10243dc197a32f120211f777b0a26b01296cc8a00854bf3f1fcbe325caf0",
+  "reference_fingerprint": "b0d4d95ceafe4f2c7d0d05e01537237f20a2c45ac73796ac395186f44aac12dd",
+  "settings": {
+    "context_size": 2048,
+    "max_tokens": 128,
+    "temperature": 0.0,
+    "cache_similarity": 0.89,
+    "cache_ttl": 3600,
+    "gpu_guard": true
+  },
+  "plan": [
+    [
+      "Multiply 17 by 6. Reply with only the integer.",
+      102
+    ],
+    [
+      "A box held 37 pencils and 12 were removed. Reply only with the number left.",
+      25
+    ]
+  ],
+  "start_below_c": 70,
+  "cool_to_c": 66,
+  "stop_c": 85,
+  "sampling_interval_s": 1
+}

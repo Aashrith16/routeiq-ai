@@ -89,13 +89,25 @@ export interface RouterInfo {
 }
 export interface Comparison {
   name: string; accuracy: number | null; latency_ms: number | null; samples: number;
+  strict_success?: number | null; reliable_samples?: number | null; observed_tokens?: number | null;
   selections: Record<string, number>; load_ms: number | null; condition: string | null;
 }
 export interface Classifier {
   name: string; accuracy: number; macro_f1: number; weighted_f1: number; confusion: number[][];
 }
+export interface BenchmarkProbe {
+  mode: string; condition: string | null; client_ms: number; gateway_ms: number | null;
+  load_ms: number | null; routing_duration_ms: number | null; observed_tokens: number | null; correct: boolean | null;
+}
 export interface Benchmark {
   id: string; name: string; kind: "pilot" | "validation" | "live_probe" | "held_out";
   methodology: string; latency_label: string; samples: number | null; rows: Comparison[];
   classifiers: Classifier[]; labels: string[];
+  evaluation_status?: "partial" | "complete" | null;
+  scheduled_generations?: number | null; completed_generations?: number | null; reliable_samples?: number | null;
+  limitations?: string[];
+  probes?: {
+    cache: Record<string, number | null>; cascading: Record<string, Record<string, number | null>>;
+    live: BenchmarkProbe[]; residency: BenchmarkProbe[];
+  } | null;
 }

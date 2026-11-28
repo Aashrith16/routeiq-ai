@@ -1,0 +1,666 @@
+{
+  "schema": 1,
+  "fingerprint": "b0d4d95ceafe4f2c7d0d05e01537237f20a2c45ac73796ac395186f44aac12dd",
+  "complete": false,
+  "scheduled_generations": 450,
+  "completed_generations": 21,
+  "samples": 5,
+  "reliable_samples": 4,
+  "labels": [
+    "Easy",
+    "Medium",
+    "Hard",
+    "Unresolved"
+  ],
+  "paired_sources": {
+    "cais/mmlu": 3,
+    "openai/gsm8k": 2
+  },
+  "fixed_coverage": {
+    "qwen2.5:1.5b": {
+      "samples": 8,
+      "statuses": {
+        "incorrect": 2,
+        "unparseable": 2,
+        "correct": 4
+      },
+      "latency_ms": 1015.9853000222938,
+      "latency_distribution_ms": {
+        "mean": 1015.9853000222938,
+        "median": 836.8982499814592,
+        "p95": 2793.115470011253
+      },
+      "strict_success": 0.5,
+      "accuracy": null,
+      "reliable_samples": 0,
+      "selections": {
+        "qwen2.5:1.5b": 8
+      },
+      "observed_tokens": 1957,
+      "token_samples": 8,
+      "mean_tokens": 244.625
+    },
+    "qwen2.5:3b": {
+      "samples": 8,
+      "statuses": {
+        "correct": 6,
+        "incorrect": 2
+      },
+      "latency_ms": 1272.3452750360593,
+      "latency_distribution_ms": {
+        "mean": 1272.3452750360593,
+        "median": 1154.067000024952,
+        "p95": 3005.7227400306147
+      },
+      "strict_success": 0.75,
+      "accuracy": null,
+      "reliable_samples": 0,
+      "selections": {
+        "qwen2.5:3b": 8
+      },
+      "observed_tokens": 1804,
+      "token_samples": 8,
+      "mean_tokens": 225.5
+    },
+    "qwen2.5:7b": {
+      "samples": 5,
+      "statuses": {
+        "correct": 5
+      },
+      "latency_ms": 5035.5154199758545,
+      "latency_distribution_ms": {
+        "mean": 5035.5154199758545,
+        "median": 6291.516599943861,
+        "p95": 7887.0143599575385
+      },
+      "strict_success": 1.0,
+      "accuracy": null,
+      "reliable_samples": 0,
+      "selections": {
+        "qwen2.5:7b": 5
+      },
+      "observed_tokens": 1373,
+      "token_samples": 5,
+      "mean_tokens": 274.6
+    }
+  },
+  "rows": [
+    {
+      "name": "Fixed 1.5B",
+      "samples": 5,
+      "statuses": {
+        "correct": 3,
+        "unparseable": 1,
+        "incorrect": 1
+      },
+      "latency_ms": 1256.3616800354794,
+      "latency_distribution_ms": {
+        "mean": 1256.3616800354794,
+        "median": 984.0645999647677,
+        "p95": 2996.941739995964
+      },
+      "strict_success": 0.6,
+      "accuracy": 0.75,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:1.5b": 5
+      },
+      "observed_tokens": 1400,
+      "token_samples": 5,
+      "mean_tokens": 280
+    },
+    {
+      "name": "Fixed 3B",
+      "samples": 5,
+      "statuses": {
+        "incorrect": 2,
+        "correct": 3
+      },
+      "latency_ms": 1461.667020036839,
+      "latency_distribution_ms": {
+        "mean": 1461.667020036839,
+        "median": 1190.8257000613958,
+        "p95": 3024.476580042392
+      },
+      "strict_success": 0.6,
+      "accuracy": 0.5,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:3b": 5
+      },
+      "observed_tokens": 1304,
+      "token_samples": 5,
+      "mean_tokens": 260.8
+    },
+    {
+      "name": "Fixed 7B",
+      "samples": 5,
+      "statuses": {
+        "correct": 5
+      },
+      "latency_ms": 5035.5154199758545,
+      "latency_distribution_ms": {
+        "mean": 5035.5154199758545,
+        "median": 6291.516599943861,
+        "p95": 7887.0143599575385
+      },
+      "strict_success": 1.0,
+      "accuracy": 1,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:7b": 5
+      },
+      "observed_tokens": 1373,
+      "token_samples": 5,
+      "mean_tokens": 274.6
+    },
+    {
+      "name": "Seeded random",
+      "samples": 5,
+      "statuses": {
+        "correct": 4,
+        "unparseable": 1
+      },
+      "latency_ms": 2565.201300033368,
+      "latency_distribution_ms": {
+        "mean": 2565.201300033368,
+        "median": 1909.8683000775054,
+        "p95": 6613.871499965899
+      },
+      "strict_success": 0.8,
+      "accuracy": 1,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:7b": 2,
+        "qwen2.5:1.5b": 2,
+        "qwen2.5:3b": 1
+      },
+      "observed_tokens": 1380,
+      "token_samples": 5,
+      "mean_tokens": 276
+    },
+    {
+      "name": "Rule-based",
+      "samples": 5,
+      "statuses": {
+        "incorrect": 2,
+        "correct": 3
+      },
+      "latency_ms": 2134.172740043141,
+      "latency_distribution_ms": {
+        "mean": 2134.172740043141,
+        "median": 1190.8257000613958,
+        "p95": 5643.109619966708
+      },
+      "strict_success": 0.6,
+      "accuracy": 0.5,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:3b": 3,
+        "qwen2.5:7b": 1,
+        "qwen2.5:1.5b": 1
+      },
+      "observed_tokens": 1324,
+      "token_samples": 5,
+      "mean_tokens": 264.8
+    },
+    {
+      "name": "Day 2 router",
+      "samples": 5,
+      "statuses": {
+        "correct": 5
+      },
+      "latency_ms": 4362.103319982998,
+      "latency_distribution_ms": {
+        "mean": 4362.103319982998,
+        "median": 3346.345499972813,
+        "p95": 7887.0143599575385
+      },
+      "strict_success": 1.0,
+      "accuracy": 1,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:7b": 4,
+        "qwen2.5:3b": 1
+      },
+      "observed_tokens": 1354,
+      "token_samples": 5,
+      "mean_tokens": 270.8
+    },
+    {
+      "name": "Experimental ML",
+      "samples": 5,
+      "statuses": {
+        "correct": 4,
+        "unparseable": 1
+      },
+      "latency_ms": 1260.3365400340408,
+      "latency_distribution_ms": {
+        "mean": 1260.3365400340408,
+        "median": 984.0645999647677,
+        "p95": 2996.941739995964
+      },
+      "strict_success": 0.8,
+      "accuracy": 1,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:1.5b": 4,
+        "qwen2.5:3b": 1
+      },
+      "observed_tokens": 1399,
+      "token_samples": 5,
+      "mean_tokens": 279.8
+    },
+    {
+      "name": "Offline oracle",
+      "samples": 5,
+      "statuses": {
+        "correct": 5
+      },
+      "latency_ms": 1463.2541000144556,
+      "latency_distribution_ms": {
+        "mean": 1463.2541000144556,
+        "median": 984.0645999647677,
+        "p95": 3199.8592999763787
+      },
+      "strict_success": 1.0,
+      "accuracy": 1,
+      "reliable_samples": 4,
+      "selections": {
+        "qwen2.5:1.5b": 3,
+        "qwen2.5:3b": 2
+      },
+      "observed_tokens": 1373,
+      "token_samples": 5,
+      "mean_tokens": 274.6
+    }
+  ],
+  "classifiers": [
+    {
+      "name": "Day 3 Random Forest",
+      "samples": 4,
+      "confusion": [
+        [
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "accuracy": 1.0,
+      "macro_f1": 0.5,
+      "weighted_f1": 1.0,
+      "details": {
+        "easy": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 3.0
+        },
+        "medium": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 1.0
+        },
+        "hard": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 0.0
+        },
+        "unresolved": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 0.0
+        },
+        "accuracy": 1.0,
+        "macro avg": {
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1-score": 0.5,
+          "support": 4.0
+        },
+        "weighted avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 4.0
+        },
+        "confusion_matrix": [
+          [
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    }
+  ],
+  "differences": [
+    {
+      "baseline": "qwen2.5:1.5b",
+      "accuracy_n": 4,
+      "latency_n": 5,
+      "accuracy_delta": 0.25,
+      "accuracy_ci": null,
+      "latency_delta_ms": 3.974859998561442,
+      "latency_ci_ms": null
+    },
+    {
+      "baseline": "qwen2.5:3b",
+      "accuracy_n": 4,
+      "latency_n": 5,
+      "accuracy_delta": 0.5,
+      "accuracy_ci": null,
+      "latency_delta_ms": -201.33048000279814,
+      "latency_ci_ms": null
+    },
+    {
+      "baseline": "qwen2.5:7b",
+      "accuracy_n": 4,
+      "latency_n": 5,
+      "accuracy_delta": 0,
+      "accuracy_ci": null,
+      "latency_delta_ms": -3775.1788799418136,
+      "latency_ci_ms": null
+    }
+  ],
+  "limitations": [
+    "Strict success counts truncated, unparseable and provider failures as unsuccessful on the same paired cohort.",
+    "Accuracy uses only questions reliably scored on all three models. Offline model-call latency excludes gateway processing.",
+    "Oracle uses observed answers and is a theoretical reference. Unresolved labels require three reliably incorrect answers.",
+    "The classifier trained on 78 reliably labeled questions with no Unresolved examples. Confidence is uncalibrated.",
+    "Early balanced tranches are descriptive. They do not establish full-cohort performance."
+  ],
+  "probes": {
+    "Cache correctness": {
+      "samples": 40,
+      "exact_hits": 0,
+      "semantic_hits": 4,
+      "equivalent_misses": 8,
+      "correct_reuses": 4,
+      "false_reuses": 0,
+      "unsafe_rejections": 28,
+      "unsafe_probes": 28,
+      "eligible_equivalents": 12,
+      "newly_consumed_tokens": 5482,
+      "model_calls": 36,
+      "median_hit_client_ms": 40.13724997639656,
+      "avoided_model_calls": 4,
+      "exact_hit_pct": 0.0,
+      "semantic_hit_pct": 10.0,
+      "correct_reuse_pct_of_hits": 100.0,
+      "false_reuse_pct_of_hits": 0.0,
+      "unsafe_rejection_pct": 100.0,
+      "matched_repeats_per_arm": 4,
+      "repeats_enabled_calls": 4,
+      "repeats_enabled_mean_client_ms": 804.0791749663185,
+      "repeats_enabled_observed_tokens": 619,
+      "repeats_disabled_calls": 4,
+      "repeats_disabled_mean_client_ms": 1142.256874969462,
+      "repeats_disabled_observed_tokens": 621,
+      "cache_lookup_ms_samples": 12,
+      "median_cache_lookup_ms": 8.785300015006214,
+      "embedding_duration_ms_samples": 12,
+      "median_embedding_duration_ms": 7.046800048556179
+    },
+    "Cascading": {
+      "off": {
+        "samples": 3,
+        "initial_success": 1,
+        "final_success": 1,
+        "factual_success": 1,
+        "escalated": 0,
+        "attempts": 3,
+        "exhausted": 0,
+        "observed_tokens": 236,
+        "mean_gateway_ms": 1633.0657999884959
+      },
+      "on": {
+        "samples": 3,
+        "initial_success": 1,
+        "final_success": 3,
+        "factual_success": 3,
+        "escalated": 2,
+        "attempts": 5,
+        "exhausted": 0,
+        "observed_tokens": 382,
+        "mean_gateway_ms": 3228.5607332984605
+      },
+      "stronger": {
+        "samples": 3,
+        "initial_success": 3,
+        "final_success": 3,
+        "factual_success": 2,
+        "escalated": 0,
+        "attempts": 3,
+        "exhausted": 0,
+        "observed_tokens": 217,
+        "mean_gateway_ms": 4922.675866711264
+      }
+    },
+    "Live routing": [
+      {
+        "mode": "Experimental ML",
+        "client_ms": 10155.900799902156,
+        "gateway_ms": 10146.407200023532,
+        "routing_duration_ms": 38.12040004413575,
+        "load_ms": 1819.3653,
+        "generation_ms": 33.69,
+        "prompt_eval_ms": 116.736,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "Experimental ML",
+        "client_ms": 166.95480002090335,
+        "gateway_ms": 157.9294999828562,
+        "routing_duration_ms": 39.282299927435815,
+        "load_ms": 2.3218,
+        "generation_ms": 15.7,
+        "prompt_eval_ms": 14.33,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 53,
+        "correct": true
+      }
+    ],
+    "Cold and warm residency": [
+      {
+        "mode": "qwen2.5:1.5b",
+        "client_ms": 3087.90990000125,
+        "gateway_ms": 3075.444299960509,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 2468.4477,
+        "generation_ms": 31.539,
+        "prompt_eval_ms": 110.894,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:1.5b",
+        "client_ms": 119.99110004398972,
+        "gateway_ms": 110.67009996622801,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 2.7858,
+        "generation_ms": 17.396,
+        "prompt_eval_ms": 6.521,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:1.5b",
+        "client_ms": 2759.586100000888,
+        "gateway_ms": 2749.598399968818,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 2534.1778,
+        "generation_ms": 26.904,
+        "prompt_eval_ms": 107.11,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 53,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:1.5b",
+        "client_ms": 113.94509999081492,
+        "gateway_ms": 105.43449991382658,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 2.5585,
+        "generation_ms": 11.717,
+        "prompt_eval_ms": 6.355,
+        "responding_model": "qwen2.5:1.5b",
+        "observed_tokens": 53,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:3b",
+        "client_ms": 3546.8562999740243,
+        "gateway_ms": 3532.6737000141293,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 3249.5162,
+        "generation_ms": 44.574,
+        "prompt_eval_ms": 121.636,
+        "responding_model": "qwen2.5:3b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:3b",
+        "client_ms": 140.96380001865327,
+        "gateway_ms": 127.89600004907697,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 3.8271,
+        "generation_ms": 28.992,
+        "prompt_eval_ms": 10.244,
+        "responding_model": "qwen2.5:3b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:3b",
+        "client_ms": 2974.5446000015363,
+        "gateway_ms": 2961.026099976152,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 2723.9236,
+        "generation_ms": 34.344,
+        "prompt_eval_ms": 114.24,
+        "responding_model": "qwen2.5:3b",
+        "observed_tokens": 53,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:3b",
+        "client_ms": 125.24590000975877,
+        "gateway_ms": 112.42800008039922,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 3.6491,
+        "generation_ms": 19.21,
+        "prompt_eval_ms": 10.179,
+        "responding_model": "qwen2.5:3b",
+        "observed_tokens": 53,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:7b",
+        "client_ms": 6091.470399987884,
+        "gateway_ms": 6082.536999951117,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 5745.4673,
+        "generation_ms": 78.323,
+        "prompt_eval_ms": 156.058,
+        "responding_model": "qwen2.5:7b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:7b",
+        "client_ms": 198.2144999783486,
+        "gateway_ms": 188.26439999975264,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 3.9346,
+        "generation_ms": 58.272,
+        "prompt_eval_ms": 20.108,
+        "responding_model": "qwen2.5:7b",
+        "observed_tokens": 47,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:7b",
+        "client_ms": 6561.070100055076,
+        "gateway_ms": 6552.248799940571,
+        "condition": "cold",
+        "routing_duration_ms": null,
+        "load_ms": 6236.8304,
+        "generation_ms": 56.447,
+        "prompt_eval_ms": 155.43,
+        "responding_model": "qwen2.5:7b",
+        "observed_tokens": 53,
+        "correct": true
+      },
+      {
+        "mode": "qwen2.5:7b",
+        "client_ms": 153.68089999537915,
+        "gateway_ms": 143.88549991417676,
+        "condition": "warm",
+        "routing_duration_ms": null,
+        "load_ms": 3.089,
+        "generation_ms": 38.63,
+        "prompt_eval_ms": 20.025,
+        "responding_model": "qwen2.5:7b",
+        "observed_tokens": 53,
+        "correct": true
+      }
+    ]
+  }
+}
