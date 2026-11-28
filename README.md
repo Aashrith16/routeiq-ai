@@ -1,8 +1,8 @@
-# RouteIQ AI
+# RouteIQ AI — Intelligent LLM Routing and Inference Optimization Gateway
 
-RouteIQ AI is a local LLM gateway and evaluation workspace. It measures the quality and latency trade-off between fixed Qwen model choices and supervised routing, and provides a way to inspect time, token usage, cache reuse, and hardware admission on a single Windows machine.
+RouteIQ AI is a local, resource-aware LLM inference gateway and evaluation workspace. It measures the quality and latency trade-off between fixed Qwen model choices and supervised routing, and provides a way to inspect time, token usage, cache reuse, and hardware admission on a single Windows machine.
 
-The v2 release candidate includes fixed and opt-in resource-aware routing, exact and FAISS semantic caching, bounded retries and format escalation, native streaming, a local OpenAI-compatible API, and a recorded Model Arena. It uses Python 3.12, FastAPI, Ollama, LiteLLM, SQLite, scikit-learn, Sentence Transformers, FAISS, React, TypeScript, Vite, Nginx, and Docker Compose.
+Version 2.0 includes fixed and opt-in resource-aware routing, exact and FAISS semantic caching, bounded retries and format escalation, native streaming, a local OpenAI-compatible API, and a recorded Model Arena. It uses Python 3.12, FastAPI, Ollama, LiteLLM, SQLite, scikit-learn, Sentence Transformers, FAISS, React, TypeScript, Vite, Nginx, and Docker Compose.
 
 ![Model Arena showing genuine recorded held-out results](docs/screenshots/arena.png)
 
@@ -340,3 +340,7 @@ See the [Arena architecture and data lifecycle](docs/model-arena.md). Day 9 live
 ## Future research
 
 A fresh independent test cohort can validate routing utility after thermal conditions allow collection. Further work includes calibrated confidence, stronger semantic cache correctness assessment, and cancellable provider transport with independent acknowledgement. The present evidence supports a local engineering portfolio demonstration.
+
+## License
+
+Original RouteIQ project code is released under [Apache License 2.0](LICENSE). Model weights, datasets, fonts, and dependencies retain their own terms. See [Third-party notices](THIRD_PARTY_NOTICES.md).

@@ -1,5 +1,9 @@
 # Project status
 
+## v2.0.0 source release
+
+The owner approved Apache 2.0 for the original project code and accepted the documented security coverage and experimental limits. Third-party terms remain separate. The historical v1.0.0 snapshot predates this license. The local v1 workspace continues to run its historical image, while the v2 workspace remains thermally paused. Source publication does not deploy a public inference service. [License](LICENSE) | [Third-party notices](THIRD_PARTY_NOTICES.md) | [Release evidence](docs/evaluation.md)
+
 ## Final pre-publication security review
 
 pip 26.2 and setuptools 84.1.0 cleared the nine previously recorded tooling advisories in the follow-up scan. The v2 Docker image contains the published Alpine fixes for libexpat, libxml2 and zlib. The stable image and CPU Torch build were preserved. The exact CPU wheel and unscanned host or vendored components remain coverage limits. Apache 2.0 is recommended for owner approval. [Final security review](docs/release-audit.md#final-pre-publication-security-review)
