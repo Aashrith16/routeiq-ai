@@ -1,5 +1,9 @@
 # Project status
 
+## Day 6 Windows Docker deployment
+
+The Obsidian Chrome workspace runs in a healthy Docker Desktop container using the existing image `routeiq-workspace:local` (`4caeec110609`). The Windows gateway retains Ollama, SQLite, router artifacts and GPU monitoring. Nginx config, all six SPA entry points, proxied health, benchmark coverage, origin checks and cache authorization passed deployment verification. Edge rendered the partial results in the deployed Benchmark Lab at desktop and mobile widths. Day 5 remains partial and no new inference was run. [Deployment runbook](README.md#day-6-windows-docker-deployment)
+
 ## Day 5 thermal recovery
 
 The held-out benchmark is partial with 21/450 committed generations, five paired questions and four common reliable scores. SQLite integrity passed. Repeated 7B thermal stops block the balanced 50-pair milestone. The latest stop recorded active slowdown at 52?55 ?C. The original configuration and result ledger were preserved. Benchmark Lab displays recovered live, cache and cascade summaries alongside the partial held-out results. [Technical report](data/day5/final-report.md)

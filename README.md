@@ -180,3 +180,30 @@ $env:LITELLM_LOCAL_MODEL_COST_MAP = "True"
 After confirming stable cooling and idle model residency, resume with `& $py -m benchmarks.day5 run --model qwen2.5:7b --target-paired 50 --max-calls 1 --cooling-interval 3 --batch-size 1 --batch-pause 20`. The default milestone is the balanced first 50 questions. Use `--target-paired 150` for the full cohort. Increase the tranche size only after establishing thermal stability. Do not immediately repeat a workload that reached the stop threshold. Each completed generation commits once to `data/day5/evaluation.sqlite3`, including normal provider failures. Keep that database and the manifest together. A hard interruption may leave `data/day5/inference.lock`. Check that its recorded process has exited before moving the stale lock aside. Re-run `report` to refresh the aggregate and the local raw JSONL export. Keep question-level results and SQLite stores local.
 
 The independent gateway stages use `& $py -m benchmarks.day5_probes cache`, `cascade`, and `live`. Run one stage at a time with an idle Ollama server and separate probe databases. Retain the original logs and use fresh stage files for a new run. The Benchmark Lab reads typed public summaries through `GET /api/v1/benchmarks`.
+
+
+## Day 6 Windows Docker deployment
+
+The Compose workspace serves the Obsidian Chrome frontend at http://127.0.0.1:8080. Nginx proxies API requests through Docker Desktop to the Windows FastAPI gateway on loopback port 8767. The gateway uses the existing virtual environment, Ollama on port 11434, the existing router artifacts and D-drive caches, and a separate SQLite database at `data/day6/gateway.sqlite3`. The launcher enables GPU thermal checks. Day 5 benchmark inputs and records remain separate.
+
+Start Ollama, then run the gateway in a dedicated PowerShell window.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File deploy/start-gateway.ps1
+```
+
+Start the workspace from a second window. Compose applies the versioned Nginx configuration through a read-only mount, so proxy configuration edits can use the existing image.
+
+```powershell
+docker compose config --quiet
+docker compose up -d --no-build --wait --wait-timeout 40
+& .\.venv\Scripts\python.exe deploy/smoke.py -v
+```
+
+Build with `docker compose build workspace` if the image is missing or the frontend source changes. Check available space on D: before building. Keep the existing Docker Desktop disk image location. Use `docker compose stop workspace` and Ctrl+C in the gateway window to stop this deployment.
+
+`/ready` probes Nginx. `/health` checks the proxied backend, SQLite, Ollama and router readiness. The workspace verifies the request Host and rejects unrecognized API Origin values. Cache invalidation retains the backend's local client and bearer-token checks. With no token configured, invalidation is denied. The workspace uses no published Ollama or database ports, Docker socket mount, or privileged container. Docker documents a same-segment port publishing limitation before Engine 28. This deployment was verified from the Windows host only. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
+
+### Backend containerization assessment
+
+Docker Desktop's WSL 2 backend supports NVIDIA GPU passthrough, so full containerization is technically possible. An isolated telemetry-only probe accepted the GPU request but could not execute `nvidia-smi` in the existing Alpine workspace image. It did not validate active-thermal flag parity. A Linux gateway deployment would also require validating the frozen router's pinned dependency and encoder versions, mounting trusted router artifacts and persistent SQLite storage, and keeping Ollama and the guarded inference path on an isolated network. Keep the Windows gateway for Day 6 because its existing monitoring path is available and the proxy was verified end to end. [Docker Desktop GPU support](https://docs.docker.com/desktop/features/gpu/)
