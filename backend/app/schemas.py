@@ -53,6 +53,7 @@ class RoutingMetadata(BaseModel):
     cached_original_tokens: int | None = None
     cached_responding_model: str | None = None
     resource: dict[str, Any] | None = None
+    delivery: dict[str, Any] | None = None
     attempt_count: int = 0
     escalation_reasons: list[str] = Field(default_factory=list)
     fallback_reasons: list[str] = Field(default_factory=list)

@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { ChevronDown, ChevronUp, Copy, MessageSquare, Play, Settings2, Square, Trash2 } from "lucide-react";
 import Markdown from "react-markdown";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, streamChat } from "../lib/api";
 import { useResource } from "../lib/resource";
 import { cacheNames, Empty, Notice, PageTitle, PanelHeading, RequestDetails, Status, modelName, ms, number, strategies } from "../components";
 import type { ChatPayload, ChatResponse, InferenceMode } from "../types";
@@ -23,6 +23,9 @@ export default function Playground() {
   const [result, setResult] = useState<ChatResponse>();
   const [wall, setWall] = useState<number>();
   const [error, setError] = useState<ApiError>();
+  const [streaming, setStreaming] = useState(false);
+  const [streamStatus, setStreamStatus] = useState("");
+  const [partial, setPartial] = useState("");
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState("");
   const [inspector, setInspector] = useState(false);
@@ -37,7 +40,7 @@ export default function Playground() {
     event.preventDefault();
     if (!prompt.trim() || active.current) return;
     const fields = format === "json_object" ? requiredFields.split(",").map(value => value.trim()).filter(Boolean) : [];
-    setNotice(""); setError(undefined); setCopied(false);
+    setNotice(""); setError(undefined); setCopied(false); setPartial(""); setStreamStatus("");
     if (fields.length > 12 || fields.some(value => value.length > 80)) {
       setError(new ApiError("Use up to 12 required field names, with at most 80 characters each.", 0));
       return;
@@ -59,7 +62,14 @@ export default function Playground() {
     setResult(undefined); setWall(undefined); setRunning(true);
     const started = performance.now();
     try {
-      const answer = await api.chat(payload, controller.signal);
+      const answer = streaming ? await streamChat({...payload, fallback: false}, controller.signal, (kind, data) => {
+        if (active.current !== controller) return;
+        if (data.content) setPartial(previous => previous + data.content);
+        if (kind === "cached") setStreamStatus("Cached response");
+        else if (kind === "content") setStreamStatus("Receiving output");
+        else if (data.model) setStreamStatus("Provider dispatched / " + modelName(data.model));
+        else setStreamStatus(data.state === "selecting" ? "Selecting a model" : "Accepted");
+      }) : await api.chat(payload, controller.signal);
       if (active.current === controller) {
         setResult(answer);
         setWall(performance.now() - started);
@@ -80,7 +90,8 @@ export default function Playground() {
     active.current?.abort();
     active.current = null;
     setRunning(false);
-    setNotice("Stopped waiting. The gateway may finish the request and record it in Routing & traces.");
+    setNotice(streaming ? "Stream cancelled. Any visible text is partial. Provider termination may be unconfirmed."
+      : "Stopped waiting. The gateway may finish the request and record it in Routing & traces.");
   }
 
   async function copy() {
@@ -116,7 +127,7 @@ export default function Playground() {
                   onClick={() => {setPrompt(""); setResult(undefined); setError(undefined); setNotice(""); setCopied(false); setWall(undefined);}}>
                   <Trash2 size={16}/>
                 </button>
-                {running ? <button className="button" type="button" onClick={cancel}><Square size={14}/> Stop waiting</button> :
+                {running ? <button className="button" type="button" onClick={cancel}><Square size={14}/> {streaming ? "Stop generation" : "Stop waiting"}</button> :
                   <button className="button primary" disabled={!prompt.trim()} type="submit" form="inference-form"><Play size={15}/> Run inference</button>}
               </div>
             </div>
@@ -146,6 +157,9 @@ export default function Playground() {
               <p className="muted">Hardware {hardware.data?.state ?? "unavailable"}
                 {hardware.data?.temperature_c != null ? " / " + hardware.data.temperature_c + " °C" : ""}.</p>
             </div>}
+            <label className="check"><input type="checkbox" checked={streaming} disabled={running || !!format || fallback === "on"}
+              onChange={event => setStreaming(event.target.checked)}/> Stream response</label>
+            {streaming && <p className="muted">Live streaming uses unrestricted text without fallback or cascading.</p>}
             <details className="advanced">
               <summary><Settings2 size={15}/> Advanced settings <ChevronDown size={15} className="summary-chevron"/></summary>
               <div className="advanced-grid">
@@ -153,12 +167,12 @@ export default function Playground() {
                   <option value="off">Off</option><option value="exact">Exact match</option>
                   <option value="semantic" disabled={cacheStatus.data?.semantic_ready === false}>Semantic and exact</option>
                 </select><small>Eligible public definitions only.</small></label>
-                <label>Expected response<select value={format} onChange={event => setFormat(event.target.value)}>
+                <label>Expected response<select value={format} onChange={event => {setFormat(event.target.value); if (event.target.value) setStreaming(false);}}>
                   <option value="">Unrestricted text</option><option value="integer">Integer</option><option value="json_object">JSON object</option>
                 </select></label>
                 {format === "json_object" && <label>Required JSON fields<input value={requiredFields}
                   onChange={event => setRequiredFields(event.target.value)} placeholder="status, result"/></label>}
-                <label>Operational fallback<select value={fallback} onChange={event => setFallback(event.target.value)}>
+                <label>Operational fallback<select value={fallback} onChange={event => {setFallback(event.target.value); if (event.target.value === "on") setStreaming(false);}}>
                   <option value="default">Gateway default</option><option value="on">Enabled</option><option value="off">Disabled</option>
                 </select></label>
                 <label className="check"><input type="checkbox" checked={Boolean(format && cascade)}
@@ -173,11 +187,19 @@ export default function Playground() {
           {notice && <p className="workspace-notice" role="status">{notice}</p>}
           {error && <div className="response-body"><Notice message={error.message}/>
             {error.requestId && <Link to={"/traces?request=" + error.requestId}>Inspect failed request</Link>}</div>}
-          {running && <div className="response-body pending" role="status"><span className="loader"/> Waiting for the gateway to complete inference…</div>}
-          {!running && !result && !error && <Empty title="No response yet" kind="activity">Run a prompt to see the generated response here.</Empty>}
+          {running && <div className="response-body pending" role="status"><span className="loader"/> {streaming ? streamStatus || "Opening stream" : "Waiting for the gateway to complete inference"}…</div>}
+          {!result && partial && <div className="response-body"><p className="muted">{running ? "Live output" : "Partial response"}</p>
+            <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{partial}</p></div>}
+          {!running && !result && !error && !partial && <Empty title="No response yet" kind="activity">Run a prompt to see the generated response here.</Empty>}
           {result && <div className="response-body">
             <div className="response-meta"><Status ok>Complete</Status>
               <span className="tabular muted">Round trip {ms(wall)}</span></div>
+            {result.delivery?.mode && <p className="muted">
+              {result.delivery.mode === "cache" ? "Cached delivery" : "First content " + ms(result.delivery.ttft_ms)}
+              {" / Finish " + (result.delivery.finish_reason ?? "unavailable")}
+              {" / Output " + number(result.output_tokens)}
+              {result.tokens_per_second != null ? " / " + number(result.tokens_per_second, 1) + " tok/s" : ""}
+            </p>}
             <div className="markdown"><Markdown skipHtml components={{
               a: ({children, href}) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
               img: ({alt}) => <span>{alt}</span>,

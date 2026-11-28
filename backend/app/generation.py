@@ -45,7 +45,7 @@ def generation_prompt(body):
     return prompt
 
 
-def generate(provider, body, installed, routing, attempts, before_attempt=None, *, admit_model=None, budget=None, monitor=None):
+def generate(provider, body, installed, routing, attempts, before_attempt=None, *, admit_model=None, budget=None, monitor=None, stream=None, provider_options=None):
     selected = routing.selected_model
     allow_fallback = body.fallback if body.fallback is not None else body.model == "auto"
     available = [model for model in MODELS if model in installed]
@@ -73,11 +73,20 @@ def generate(provider, body, installed, routing, attempts, before_attempt=None, 
         started = perf_counter()
         quality_failure = False
         try:
-            options = {} if remaining is None else {"output_limit": remaining}
+            options = dict(provider_options or {})
+            if remaining is not None:
+                options["output_limit"] = remaining
             if remaining is not None:
                 routing.resource["effective_provider_limit"] = remaining
             with monitor() if monitor else nullcontext():
-                response, telemetry = provider.chat(model, prompt, **options)
+                if stream is not None:
+                    stream.check()
+                    stream.model = model
+                    stream.metrics["dispatch_ms"] = (perf_counter() - stream.started) * 1000
+                    stream.emit("state", {"state": "provider_dispatch", "model": model})
+                    response, telemetry = provider.stream_chat(model, prompt, stream, **options)
+                else:
+                    response, telemetry = provider.chat(model, prompt, **options)
             if not format_valid(response, body.expected_format, body.required_fields) or (
                 body.expected_format is not None and telemetry.done_reason == "length"
             ):

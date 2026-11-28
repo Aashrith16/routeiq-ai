@@ -26,6 +26,42 @@ async function request<T>(path: string, options: RequestInit = {}, timeout = 120
   return content as T;
 }
 
+export async function streamChat(body: ChatPayload, signal: AbortSignal,
+    receive: (kind: string, data: {content?: string; model?: string; state?: string}) => void): Promise<ChatResponse> {
+  const response = await fetch("/api/v1/chat/stream", {signal, method: "POST",
+    headers: {"Content-Type": "application/json", "Accept": "text/event-stream"}, body: JSON.stringify(body)});
+  if (!response.ok || !response.body) {
+    const failure = await response.json().catch(() => null);
+    throw new ApiError(failure?.error?.message ?? "Could not start streaming.", response.status);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += value;
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const kind = frame.match(/^event: (.+)$/m)?.[1];
+        const raw = frame.match(/^data: (.+)$/m)?.[1];
+        if (!kind || !raw) continue;
+        const data = JSON.parse(raw);
+        if (kind === "done") return data as ChatResponse;
+        if (kind === "error") throw new ApiError(data.message, data.status, data.code,
+          response.headers.get("X-Request-ID") ?? undefined);
+        receive(kind, data);
+      }
+    }
+    throw new ApiError("The stream closed without completion.", 0, "stream_interrupted");
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 const prefix = "/api/v1";
 export const api = {
   resources: (signal?: AbortSignal) => request<Hardware>(prefix + "/resources", { signal }),

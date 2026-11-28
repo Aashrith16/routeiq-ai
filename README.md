@@ -238,3 +238,50 @@ Resource-aware cache scope includes the selected model digest, artifact, deploym
 Use the Windows virtual environment and the same offline cache variables as the Day 6 launcher. Set `ROUTEIQ_DATABASE=data/day7/gateway.sqlite3` and `ROUTEIQ_GPU_GUARD=true`. Launch `python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8787 --workers 1 --no-proxy-headers`, then run `docker compose -f compose.v2.yaml up -d --build --wait`. The development UI uses port 8081 and the separate image tag `routeiq-workspace:v2-dev`. The stable port 8080 and its tag remain separate. Keep other Ollama clients idle during live verification because the dispatch gate is process-local.
 
 Run `python -m unittest discover -s backend/tests` and the stable `python deploy/smoke.py -v` regression checks. Day 7 policy tests simulate thermal transitions, missing and stale telemetry, capacity, residency, retry budgeting, cache separation and queueing. The single real probe only verified the small-model path and the provider limit. It does not establish changes in accuracy, energy, throughput, or cost.
+
+
+## Day 8 streaming and local SDK integration
+
+The Playground has an optional Stream response control. Native `POST /api/v1/chat/stream` accepts the v2 chat request format and returns SSE. The existing non-streaming endpoint retains its request format. A bounded worker bridges Ollama's native NDJSON into the async SSE response. Both paths use the same dispatch gate, routing, budget enforcement, SQLite traces, and cache policy. The compatible non-streaming path retains the LiteLLM adapter and preserves ordered provider messages.
+
+The native stream emits `state` (accepted, selecting, provider dispatch), `content`, `cached`, `done`, or `error`. Provider dispatch indicates the gateway started a provider call. Model load progress is unavailable. Time to first content is monotonic time from gateway request start to the first nonempty provider chunk. The terminal record includes provider usage and durations when reported. Cached delivery has no generated first-content or throughput measurement. Disconnects, errors and stopped streams are recorded as failures with partial and usage availability metadata. A token limit can produce a valid response with finish reason `length`.
+
+Live streaming supports unrestricted text without fallback, format validation, or cascading. Unsupported combinations are rejected before starting SSE. The gateway closes the upstream connection when cancellation or a thermal stop is observed. Observation may wait for the next provider chunk or read timeout. If provider completion cannot be confirmed, the process keeps inference blocked until an operator verifies safe conditions and restarts the gateway. The response never switches models after emitting content. Incomplete streams are excluded from cache. Native cache hits preserve cache scope and have a separate event. Compatible chat does not cache conversations.
+
+### Authenticated local API
+
+Set a strong random `ROUTEIQ_API_KEY` in the gateway process environment or its untracked local .env file. Restart the gateway when changing the key, then update clients. The compatibility API remains disabled without a key. Keep the client key in `ROUTEIQ_API_KEY` in the client shell as well. Only use a local base URL.
+
+- `GET /v1/models` lists configured local model IDs and the four aliases.
+- `POST /v1/chat/completions` supports text messages with ordered system, user and assistant roles, `stream`, `max_tokens` or `max_completion_tokens`, `temperature` and `stream_options.include_usage`. Two supplied limits must agree. The request must fit the gateway context and output cap.
+- `routeiq-auto` and `routeiq-balanced` use resource-aware Balanced. `routeiq-economy` and `routeiq-quality` use their corresponding modes. Qwen model IDs request a fixed local model. All compatible calls require hardware admission.
+- Tool calls, multimodal content, log probabilities, multiple choices, and structured response settings return validation errors. Missing or rejected credentials return an authentication error when the interface is configured. Oversized requests return HTTP 413. The default request size limit is 32,768 bytes and can be configured with `ROUTEIQ_REQUEST_MAX_BYTES`.
+- Compatible streaming uses role and content deltas, a finish chunk, an optional usage chunk, and `[DONE]` on successful transport completion. Mid-stream failures emit an error object and omit the successful terminal frames. Clients may raise an SDK error while iterating. Retain any previously displayed text as partial.
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8081/v1", api_key=os.environ["ROUTEIQ_API_KEY"])
+print([model.id for model in client.models.list().data])
+options = {
+    "model": "qwen2.5:1.5b",
+    "messages": [{"role": "user", "content": "Reply with the integer 42."}],
+    "max_completion_tokens": 8,
+}
+reply = client.chat.completions.create(**options)
+print(reply.choices[0].message.content, reply.usage)
+with client.chat.completions.create(**options, stream=True, stream_options={"include_usage": True}) as events:
+    for event in events:
+        if event.choices:
+            print(event.choices[0].delta.content or "", end="")
+        if event.usage:
+            print(event.usage)
+```
+
+The Day 8 development backend uses port 8788 and a separate `data/day8/gateway.sqlite3`. Start it using the Day 7 environment settings with these values and a local API key, then start the v2 Compose workspace on 8081. The v2 proxy disables buffering for API responses and passes the authorization header. The stable deployment retains its original image, proxy rules and port. The Docker Engine localhost publication caveat documented above still applies.
+
+
+### Day 8 verification boundaries
+
+The official OpenAI Python SDK version used for verification was `3.60.0`. Authenticated model discovery succeeded through the v2 Docker proxy. The one live non-streaming SDK request reached the 35-second client timeout. The gateway later recorded a natural Qwen 1.5B completion with 3 generated tokens under the 8-token limit and 82.58 seconds of gateway time. The SDK did not receive that completion. Active thermal slowdown was observed and all further GPU probes were withheld. Live content streaming and live SDK completion delivery remain unverified. Simulated provider tests cover the streaming protocol and SDK success cases.

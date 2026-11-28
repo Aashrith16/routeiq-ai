@@ -1,3 +1,4 @@
+import json
 import os
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ class NativeCall:
     keep_alive: str
     seed: int | None = None
     output_limit: int | None = None
+    temperature: float | None = None
     telemetry: Telemetry | None = None
     error: ProviderError | None = None
 
@@ -82,7 +84,7 @@ class NativeOllamaHandler(litellm.CustomLLM):
                     "options": {
                         "num_ctx": settings.context_size,
                         "num_predict": call.output_limit if call.output_limit is not None else settings.max_tokens,
-                        "temperature": settings.temperature,
+                        "temperature": settings.temperature if call.temperature is None else call.temperature,
                         **({"seed": call.seed} if call.seed is not None else {}),
                     },
                 },
@@ -150,13 +152,13 @@ class OllamaProvider:
     def installed(self) -> set[str]:
         return set(self.catalog())
 
-    def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None, *, output_limit: int | None = None) -> tuple[str, Telemetry]:
-        call = NativeCall(self, keep_alive, seed, output_limit)
+    def chat(self, model: str, prompt: str, keep_alive: str = "2m", seed: int | None = None, *, output_limit: int | None = None, messages=None, temperature=None) -> tuple[str, Telemetry]:
+        call = NativeCall(self, keep_alive, seed, output_limit, temperature)
         token = active_call.set(call)
         try:
             response = litellm.completion(
                 model=f"{PROVIDER}/{model}",
-                messages=[{"role": "user", "content": prompt}],
+                messages=messages if messages is not None else [{"role": "user", "content": prompt}],
                 timeout=self.settings.timeout,
                 num_retries=0,
             )
@@ -169,3 +171,55 @@ class OllamaProvider:
             raise ProviderError("provider_error", "Inference provider failed", 502) from exc
         finally:
             active_call.reset(token)
+
+    def stream_chat(self, model, prompt, stream, *, output_limit=None, messages=None, temperature=None):
+        """Read native Ollama NDJSON; never replay completed output as live chunks."""
+        stream.check()
+        limit = self.settings.max_tokens if output_limit is None else output_limit
+        payload = {
+            "model": model, "stream": True, "keep_alive": "2m",
+            "messages": messages if messages is not None else [{"role": "user", "content": prompt}],
+            "options": {"num_ctx": self.settings.context_size, "num_predict": limit,
+                        "temperature": self.settings.temperature if temperature is None else temperature},
+        }
+        complete = False
+        dispatched = False
+        parts = []
+        from time import monotonic
+        deadline = monotonic() + self.settings.timeout
+        try:
+            with self.client.stream("POST", "/api/chat", json=payload) as upstream:
+                if not upstream.is_success:
+                    raise ProviderError("ollama_error", "Ollama rejected the streaming request", 502)
+                dispatched = True
+                for line in upstream.iter_lines():
+                    stream.check()
+                    if monotonic() >= deadline:
+                        raise ProviderError("ollama_timeout", "Streaming deadline exceeded", 504)
+                    if not line:
+                        continue
+                    raw = json.loads(line)
+                    if not isinstance(raw, dict) or raw.get("error"):
+                        raise ProviderError("ollama_error", "Ollama stream failed", 502)
+                    message = raw.get("message", {})
+                    content = message.get("content", "") if isinstance(message, dict) else None
+                    if not isinstance(content, str):
+                        raise ProviderError("invalid_response", "Invalid Ollama content chunk", 502)
+                    if raw.get("done") is True:
+                        complete = True
+                        stream.metrics["upstream_termination"] = "provider_done"
+                    if content:
+                        parts.append(content)
+                        stream.content(content)
+                    if complete:
+                        return "".join(parts), parse_telemetry(raw)
+                raise ProviderError("stream_interrupted", "Ollama closed without a final event", 502)
+        except httpx.TimeoutException as exc:
+            dispatched = True
+            raise ProviderError("ollama_timeout", "Ollama stream timed out", 504) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            dispatched = dispatched or not isinstance(exc, httpx.ConnectError)
+            raise ProviderError("stream_interrupted", "Ollama stream interrupted", 502) from exc
+        finally:
+            if dispatched and not complete:
+                stream.uncertain()

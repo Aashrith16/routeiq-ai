@@ -4,16 +4,19 @@ from ipaddress import ip_address
 from secrets import compare_digest
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
-from threading import Lock
-from time import perf_counter
+from threading import BoundedSemaphore, Lock
+from time import perf_counter, time
 from uuid import uuid4
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from backend.ml.router import LABELS, load_router
 
+from .compatibility import ALIASES, Completion, bounded_body, compatible_error, completion_json, openai_encoder
+from .streaming import Stream, response_for, sse
 from .cache import ResponseCache, digest, faiss_module, public_intent
 from .config import DAY2_ARTIFACTS, DAY3_ARTIFACTS, MODELS, Settings
 from .database import Database
@@ -44,11 +47,13 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     cache = ResponseCache(database, settings)
     gate = Lock()
     resources = ResourceMonitor()
+    streaming_slot = BoundedSemaphore(1)
 
     @contextmanager
     def admission(bounded, routing):
         if not gate.acquire(blocking=not bounded):
-            routing.resource["queue"] = "deferred"
+            if routing.resource is not None:
+                routing.resource["queue"] = "deferred"
             raise ProviderError("gateway_busy", "Inference is busy. Retry when the active request finishes.", 429)
         resources.active = 1
         try:
@@ -105,6 +110,9 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
     @app.exception_handler(ProviderError)
     async def provider_error(request, exc):
+        if request.url.path.startswith("/v1/"):
+            headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+            return JSONResponse(compatible_error(exc.code, str(exc), exc.status), status_code=exc.status, headers=headers)
         return error(exc.code, str(exc), exc.status, request.state.request_id)
 
     @app.exception_handler(RequestValidationError)
@@ -117,6 +125,9 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
     @app.exception_handler(sqlite3.Error)
     async def storage_error(request, exc):
+        if request.url.path.startswith("/v1/"):
+            return JSONResponse(compatible_error("storage_error", "Request storage is unavailable"),
+                                status_code=503)
         return error("storage_error", "Request storage is unavailable", 503, request.state.request_id)
 
     @app.get("/health")
@@ -152,13 +163,65 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest, request: Request):
+        return run_chat(body, request)
+
+    def authorize(request):
+        key = settings.api_key.get_secret_value() if settings.api_key else ""
+        if not key:
+            raise ProviderError("api_disabled", "Configure a local API key to enable this interface", 503)
+        if not compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + key).encode()):
+            raise ProviderError("invalid_api_key", "Invalid local API key", 401)
+
+    def start_stream(body, request, encode, **kwargs):
+        if body.cascade or body.expected_format or body.fallback:
+            raise ProviderError("unsupported_stream_controls", "Live streaming requires unrestricted text without fallback or cascading", 422)
+        if not streaming_slot.acquire(blocking=False):
+            raise ProviderError("gateway_busy", "A stream is already active", 429)
+        stream = Stream(request.state.started, resources)
+        return response_for(stream, lambda: run_chat(body, request, stream=stream, **kwargs),
+                            encode, streaming_slot.release)
+
+    @app.post("/api/v1/chat/stream")
+    async def chat_stream(request: Request):
+        body = await bounded_body(request, ChatRequest, settings.request_max_bytes)
+
+        def encode(kind, data):
+            yield sse(data.model_dump() if kind == "done" else data, kind)
+
+        return start_stream(body, request, encode)
+
+    @app.get("/v1/models")
+    async def compatible_models(request: Request):
+        authorize(request)
+        return {"object": "list", "data": [{"id": model, "object": "model", "created": 0,
+                                            "owned_by": "routeiq-local"} for model in (*MODELS, *ALIASES)]}
+
+    @app.post("/v1/chat/completions")
+    async def compatible_chat(request: Request):
+        authorize(request)
+        payload = await bounded_body(request, Completion, settings.request_max_bytes)
+        body, provider_options, budget = payload.translate(settings.max_tokens)
+        created = int(time())
+        kwargs = dict(provider_options=provider_options, external_budget=budget, alias=payload.model)
+        if payload.stream:
+            encode = openai_encoder(request.state.request_id, created,
+                                    bool(payload.stream_options and payload.stream_options.include_usage))
+            return start_stream(body, request, encode, **kwargs)
+        return completion_json(await run_in_threadpool(run_chat, body, request, **kwargs), created)
+
+    def run_chat(body, request, *, stream=None, provider_options=None, external_budget=None, alias=None):
         provider = request.app.state.provider
         telemetry = Telemetry()
         routing = RoutingMetadata(routing_strategy=body.strategy if body.model == "auto" else "manual")
         failure = None
         attempts = []
         resource_mode = body.strategy == "resource_aware"
-        budget = None
+        guarded_interface = stream is not None or alias is not None
+        delivery = stream.metrics if stream else ({} if alias else None)
+        if delivery is not None:
+            delivery.update(interface="compatible" if alias else "native", alias=alias, request_id=request.state.request_id,
+                            requested=stream is not None)
+        budget = external_budget if external_budget is not None else (settings.max_tokens if stream else None)
         admit_model = None
         if resource_mode:
             options = body.inference or InferenceOptions()
@@ -168,9 +231,18 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                 raise ProviderError("invalid_inference_options", "Inference options require resource-aware routing", 422)
             if resource_mode and body.model != "auto":
                 raise ProviderError("invalid_inference_options", "Resource-aware routing requires model auto", 422)
+            if stream:
+                stream.emit("state", {"state": "accepted", "request_id": request.state.request_id})
+                body = body.model_copy(update={"fallback": False})
             if resource_mode:
                 budget = options.max_output_tokens
-                estimated = len(generation_prompt(body).encode("utf-8")) + 128
+            if budget is not None:
+                messages = (provider_options or {}).get("messages")
+                estimated = (sum(len(message["content"].encode("utf-8")) + 16 for message in messages)
+                             if messages else len(generation_prompt(body).encode("utf-8"))) + 128
+                if routing.resource is None:
+                    routing.resource = {}
+
                 routing.resource.update(input_token_estimate=estimated, remaining_budget=budget,
                                         estimate_method="UTF-8 bytes plus 128 template reserve")
                 if budget > settings.max_tokens or estimated + budget > settings.context_size:
@@ -182,7 +254,12 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                 raise ProviderError("invalid_request", "Cascade needs a format and strategy needs model auto", 422)
             if body.required_fields and body.expected_format != "json_object":
                 raise ProviderError("invalid_request", "Required fields need JSON object format", 422)
-            with admission(resource_mode, routing):
+            queue_start = perf_counter()
+            with admission(resource_mode or guarded_interface, routing):
+                if delivery is not None:
+                    delivery["queue_ms"] = (perf_counter() - queue_start) * 1000
+                if stream:
+                    stream.emit("state", {"state": "selecting", "request_id": request.state.request_id})
                 selected_model = body.model
                 artifact = None
                 if body.model == "auto" and body.strategy == "fixed_3b":
@@ -269,19 +346,33 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                     telemetry = Telemetry(responding_model=origin.responding_model, input_tokens=0,
                                           output_tokens=0, total_tokens=0)
                     response = cached["response"]
+                    telemetry.done_reason = origin.done_reason
+                    if stream:
+                        stream.metrics["mode"] = "cache"
+                        stream.emit("cached", {"model": selected_model, "content": response, "cache_status": routing.cache_status})
                 else:
                     def check_legacy_safety(_model):
                         snapshot = resources.read(provider, fresh=True)
+                        if guarded_interface:
+                            routing.resource = routing.resource or {}
+                            decisions = eligibility(snapshot, installed, settings.context_size)
+                            routing.resource.update(hardware=snapshot, eligibility=decisions)
+                            if not decisions[_model]["eligible"]:
+                                raise ProviderError("resource_deferred", f"Dispatch deferred: {decisions[_model]['reason']}", 503)
                         if snapshot["state"] not in {"normal", "watch"}:
                             raise ProviderError("gpu_safety_stop", f"GPU dispatch deferred: {snapshot['state']}", 503)
 
-                    guarded = (resource_mode or settings.gpu_guard or resources.stopped
+                    guarded = (guarded_interface or resource_mode or settings.gpu_guard or resources.stopped
                                or resources.cooling or resources.monitor_fault)
                     response, telemetry = generate(provider, body, installed, routing, attempts,
                                                    thermal_guard.before_request if thermal_guard and not resource_mode else None,
                                                    admit_model=admit_model or (check_legacy_safety if guarded else None),
                                                    budget=budget, monitor=resources.during_generation
-                                                   if guarded else None)
+                                                   if guarded else None, stream=stream, provider_options=provider_options)
+                    if stream:
+                        stream.check()
+                        if telemetry.done_reason not in {"stop", "length"}:
+                            raise ProviderError("stream_interrupted", "Provider reported no supported finish reason", 502)
                     if resource_mode:
                         routing.resource["hardware_after"] = resources.read(provider, fresh=True)
                     if (scope is not None and len(attempts) == 1 and telemetry.responding_model == selected_model
@@ -291,6 +382,12 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         except ProviderError as exc:
             failure = exc
 
+        if delivery is not None:
+            if stream:
+                delivery["partial"] = stream.visible and failure is not None
+                delivery["client_disconnected"] = stream.cancelled.is_set()
+            delivery["finish_reason"] = telemetry.done_reason if not failure else None
+            routing.delivery = delivery
         account_tokens(routing, attempts)
         record = RequestRecord(
             **telemetry.model_dump(),

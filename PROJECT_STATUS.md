@@ -1,5 +1,11 @@
 # Project status
 
+## Day 8 streaming and local SDK integration
+
+V2 adds native Ollama SSE streaming and a bearer-authenticated local chat completion API. The live SDK model list passed through Docker. A single Qwen 1.5B attempt generated 3 of 8 allowed output tokens in the gateway, after the SDK deadline. The gateway latched a thermal stop and further GPU probes were withheld. Simulated tests cover compatible streaming and non-streaming completion, cancellation, partial persistence, and cache behavior. [API guide and verification boundaries](README.md#day-8-streaming-and-local-sdk-integration)
+
+Verification passed 58 backend tests, including the official Python SDK against a local simulated provider, 3 stable smoke tests, TypeScript, and the Vite production build. Edge checked the streaming controls and a real pre-dispatch SSE rejection through the v2 Docker proxy at desktop and mobile widths.
+
 ## Day 7 resource-aware inference
 
 V2 adds an opt-in resource-aware strategy and provider-enforced cumulative output budgets. One guarded Economy request returned 42 from Qwen 1.5B using 3 of 8 allowed output tokens. The gateway measured 7,956.1 ms wall latency and 6,991.7 ms of model load. Before and after samples were 56 and 61 degrees C with no active slowdown in either snapshot. No sustained generation or held-out evaluation ran. The isolated v2 deployment uses port 8081 and the stable workspace remains on port 8080. [Day 7 design and verification](README.md#day-7-resource-aware-inference)

@@ -38,6 +38,7 @@ export interface RequestRecord extends Telemetry {
   error_message: string | null;
   routing_strategy: Strategy;
   resource?: ResourceTrace | null;
+  delivery?: {mode?: string; ttft_ms?: number | null; partial?: boolean; finish_reason?: string | null} | null;
   predicted_complexity: string | null;
   router_confidence: number | null;
   confidence_calibration: string | null;
