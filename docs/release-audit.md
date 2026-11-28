@@ -1,5 +1,7 @@
 # Local v2 release audit
 
+See the [final pre-publication review](#final-pre-publication-security-review) for remediation and remaining coverage.
+
 ## Review order
 
 1. Confirm the v2 branch and stable checkpoint, preserve the explicit pause, and prevent generation in verification.
@@ -46,5 +48,38 @@ The history scan searched reachable local blobs for provider and GitHub token pa
 ## Publication after explicit owner approval
 
 1. Decide project licensing and review screenshot, author metadata, artifact provenance and model or dataset redistribution terms. Publish sanitized summaries and reviewed screenshots. Provide authorized artifact acquisition instructions in place of local model or dataset files.
-2. Upgrade and recheck packaging tools in a disposable environment. Complete the CPU Torch and image advisory review and run a dedicated secret scanner across every ref intended for publication. Re-run local checks with the pause enabled.
+2. Use the remediated packaging tools, review residual coverage and run a dedicated secret scanner across every ref intended for publication. Re-run local checks with the pause enabled.
 3. After creating an approved GitHub repository outside this task, set the remote with `git remote add origin <approved-url>`, then publish only the reviewed branch with `git push -u origin feature/routeiq-v2`. Review the remote diff and branch protection. Merge and tag only after the owner approves that separate release decision.
+
+
+## Final pre-publication security review
+
+### Python packaging tools
+
+Updating just the two installer tools preserved Python 3.12 and the frozen ML dependency versions. pip 24.2 became 26.2 and setuptools 78.1.0 became 84.1.0. The nine historical advisories above were absent in the follow-up pip-audit scan of 90 entries, with one skipped CPU Torch build and zero findings among the other 89. Dependency consistency passed. The affected paths concern installation, archives, package retrieval or distribution building. The serving API does not install or build packages.
+
+The pip fixes, in the order of the six linked advisories above, are 25.3, 26.0, 26.1, 26.1, 26.1.2 and 26.2. The setuptools fixes, in the order of the three linked advisories above, are 78.1.1, 83.0.0 and 84.1.0. These versions are the published first fixes referenced by the audit.
+
+### PyTorch
+
+The installed Windows x64 CPython 3.12 CPU build is 2.15.0+cpu, with embedded revision d0f2af8b66b20da4baa50644c0cd3f887a2eae2e and no CUDA build tag. The documented installation uses the official PyTorch CPU index, which lists the matching wheel. The local distribution lacks a direct URL record, so original download provenance and wheel identity were not independently authenticated. PyPI and OSV returned zero matches for the normalized upstream version 2.15.0. Those lookups do not cover every bundled component or verify the exact binary. [Official CPU index](https://download.pytorch.org/whl/cpu/torch/) | [PyPI release](https://pypi.org/project/torch/2.15.0/) | [OSV](https://osv.dev/)
+
+PyTorch identifies 2.15.0 as the fix for the high-severity checkpoint file-read advisory. The older checkpoint and TensorPipe advisories list fixes at 2.10.0, 2.6.0 and 2.9.0. The repository loads pinned local MiniLM safetensors on CPU with remote code disabled. It does not expose checkpoint uploads or directly call torch.load. Joblib still requires a trusted bundle, including the checksum metadata. Torch and the frozen artifacts were retained. [Checkpoint file read](https://github.com/pytorch/pytorch/security/advisories/GHSA-v32g-mr63-3j83) | [Checkpoint memory corruption](https://github.com/pytorch/pytorch/security/advisories/GHSA-63cw-57p8-fm3p) | [Older checkpoint advisory](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6) | [TensorPipe advisory](https://github.com/pytorch/pytorch/security/advisories/GHSA-2rj9-7h5r-q4h8)
+
+### Docker runtime
+
+The Alpine 3.24.4 / Nginx 1.30.8 v2 runtime image was checked using its installed APK inventory, Alpine 3.24 main and community security feeds, and Alpine's native version comparator. There were 71 installed packages and 460 comparisons before and after. Four below-fix entries covering 16 identifiers fell to zero with the targeted upgrades. The v2 Compose build selects the hardened stage. The separate stable image was left in place.
+
+- libexpat 2.10.0-r0 to 2.11.0-r0. CVE-2026-124317 and CVE-2026-128241 are medium. CVE-2026-134703 has low and medium scores in different published assessments.
+- libxml2 2.13.9-r3 to 2.13.9-r5. The r4 fix group includes low CVE-2026-0992, -86137 and -86141, medium CVE-2026-0990, -86138, -86139, -86142 and -86143, and high CVE-2026-86140. The r5 fix group includes low CVE-2026-0989 and -11979 and medium CVE-2026-1757.
+- zlib 1.3.2-r1 to 1.4-r0. Alpine associates the fix with CVE-2026-4738, whose CVE record carries a critical score. This is a distribution package-level match. The CVE record discusses a GDAL-bundled zlib path, and reachability through RouteIQ was not established.
+
+The affected libraries are installed runtime components. RouteIQ serves a static frontend and proxies API traffic. Package matches alone do not establish reachability through that configuration. The Alpine comparison covers known fixed-version records from those feeds. Coverage excludes unfixed advisories without usable version boundaries, vendored libraries, build-stage packages, the host and the preserved v1 image. [Alpine main security feed](https://secdb.alpinelinux.org/v3.24/main.json) | [Alpine community security feed](https://secdb.alpinelinux.org/v3.24/community.json) | [CVE records](https://www.cve.org/)
+
+### Repository, licensing and verdict
+
+The follow-up token and private-key signature scan found zero hits across 220 reachable local blobs, 96 tracked files, nine local production assets and two downloaded Arena exports. The prior assignment review identified placeholders and test fixtures. Screenshots were reviewed visually. These checks do not prove absence of credentials outside their patterns or in unscanned copies. The export checks covered one saved draft in two formats.
+
+Apache 2.0 is recommended for RouteIQ source because it includes an explicit patent grant and clearly defines redistribution obligations. MIT is shorter and primarily requires retaining its copyright and permission notice. Retain applicable dependency license and attribution notices in distributed bundles, including Inter's OFL notice, and apply the original terms of the model and dataset to any redistribution. The Qwen 3B Research terms need separate review. The project license remains an owner decision. [Apache 2.0 terms](https://www.apache.org/licenses/LICENSE-2.0)
+
+The candidate is suitable for owner review. Hold public release pending license approval and acceptance or resolution of the documented coverage gaps. Preserve the stable checkpoint, thermal pause and measured evidence. Successful live content streaming and live Arena execution remain unverified.
