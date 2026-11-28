@@ -1,4 +1,4 @@
-import type { Benchmark, CacheStats, ChatPayload, ChatResponse, Hardware, Health, ModelAvailability, ModelMetric,
+import type { ArenaExperiments, ArenaHistory, ArenaSession, ArenaSettings, Benchmark, CacheStats, ChatPayload, ChatResponse, Hardware, Health, ModelAvailability, ModelMetric,
   RequestRecord, RouterInfo, Summary, Trace } from "../types";
 
 export class ApiError extends Error {
@@ -64,6 +64,14 @@ export async function streamChat(body: ChatPayload, signal: AbortSignal,
 
 const prefix = "/api/v1";
 export const api = {
+  arenaExperiments: (signal?: AbortSignal) => request<ArenaExperiments>(prefix + "/experiments", {signal}),
+  arenaHistory: (signal?: AbortSignal) => request<ArenaHistory[]>(prefix + "/comparisons", {signal}),
+  arenaSession: (id: string, signal?: AbortSignal) => request<ArenaSession>(prefix + "/comparisons/" + encodeURIComponent(id), {signal}),
+  arenaCreate: (settings: ArenaSettings) => request<ArenaSession>(prefix + "/comparisons", {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(settings),
+  }),
+  arenaAction: (id: string, action: "start" | "cancel") => request<ArenaSession>(
+    prefix + "/comparisons/" + encodeURIComponent(id) + "/" + action, {method: "POST"}),
   resources: (signal?: AbortSignal) => request<Hardware>(prefix + "/resources", { signal }),
   health: (signal?: AbortSignal) => request<Health>("/health", { signal }),
   summary: (signal?: AbortSignal) => request<Summary>(prefix + "/metrics/summary", { signal }),

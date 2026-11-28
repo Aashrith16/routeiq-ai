@@ -4,11 +4,12 @@ from ipaddress import ip_address
 from secrets import compare_digest
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from threading import BoundedSemaphore, Lock
 from time import perf_counter, time
 from uuid import uuid4
 
-from fastapi import FastAPI, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -17,6 +18,8 @@ from backend.ml.router import LABELS, load_router
 
 from .compatibility import ALIASES, Completion, bounded_body, compatible_error, completion_json, openai_encoder
 from .streaming import Stream, response_for, sse
+from .arena import Arena, ComparisonInput, export_csv
+from .experiments import recorded_experiments
 from .cache import ResponseCache, digest, faiss_module, public_intent
 from .config import DAY2_ARTIFACTS, DAY3_ARTIFACTS, MODELS, Settings
 from .database import Database
@@ -47,6 +50,12 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     cache = ResponseCache(database, settings)
     gate = Lock()
     resources = ResourceMonitor()
+    arena = Arena(database)
+
+    def check_pause():
+        if settings.inference_paused:
+            raise ProviderError("inference_paused", "Inference is paused for thermal safety", 503)
+
     streaming_slot = BoundedSemaphore(1)
 
     @contextmanager
@@ -71,6 +80,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
     @asynccontextmanager
     async def lifespan(app):
         database.initialize()
+        resources.monitor_fault = arena.initialize()
         app.state.provider = provider_factory(settings)
         app.state.router = None
         app.state.reference = None
@@ -159,7 +169,8 @@ def create_app(settings=None, provider_factory=OllamaProvider):
 
     @app.get("/api/v1/resources")
     def resource_status(request: Request):
-        return resources.read(request.app.state.provider)
+        snapshot = resources.read(request.app.state.provider)
+        return snapshot | {"state": "paused", "inference_paused": True} if settings.inference_paused else snapshot
 
     @app.post("/api/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest, request: Request):
@@ -173,6 +184,7 @@ def create_app(settings=None, provider_factory=OllamaProvider):
             raise ProviderError("invalid_api_key", "Invalid local API key", 401)
 
     def start_stream(body, request, encode, **kwargs):
+        check_pause()
         if body.cascade or body.expected_format or body.fallback:
             raise ProviderError("unsupported_stream_controls", "Live streaming requires unrestricted text without fallback or cascading", 422)
         if not streaming_slot.acquire(blocking=False):
@@ -209,17 +221,18 @@ def create_app(settings=None, provider_factory=OllamaProvider):
             return start_stream(body, request, encode, **kwargs)
         return completion_json(await run_in_threadpool(run_chat, body, request, **kwargs), created)
 
-    def run_chat(body, request, *, stream=None, provider_options=None, external_budget=None, alias=None):
+    def run_chat(body, request, *, stream=None, provider_options=None, external_budget=None, alias=None, comparison_id=None, comparison_check=None):
         provider = request.app.state.provider
         telemetry = Telemetry()
         routing = RoutingMetadata(routing_strategy=body.strategy if body.model == "auto" else "manual")
         failure = None
         attempts = []
         resource_mode = body.strategy == "resource_aware"
-        guarded_interface = stream is not None or alias is not None
-        delivery = stream.metrics if stream else ({} if alias else None)
+        guarded_interface = stream is not None or alias is not None or comparison_id is not None
+        delivery = stream.metrics if stream else ({} if guarded_interface else None)
         if delivery is not None:
-            delivery.update(interface="compatible" if alias else "native", alias=alias, request_id=request.state.request_id,
+            delivery.update(interface="arena" if comparison_id else "compatible" if alias else "native",
+                            alias=alias, request_id=request.state.request_id, comparison_id=comparison_id,
                             requested=stream is not None)
         budget = external_budget if external_budget is not None else (settings.max_tokens if stream else None)
         admit_model = None
@@ -227,6 +240,9 @@ def create_app(settings=None, provider_factory=OllamaProvider):
             options = body.inference or InferenceOptions()
             routing.resource = options.model_dump() | {"queue": "no_wait"}
         try:
+            check_pause()
+            if comparison_check:
+                comparison_check()
             if body.inference is not None and not resource_mode:
                 raise ProviderError("invalid_inference_options", "Inference options require resource-aware routing", 422)
             if resource_mode and body.model != "auto":
@@ -352,6 +368,9 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                         stream.emit("cached", {"model": selected_model, "content": response, "cache_status": routing.cache_status})
                 else:
                     def check_legacy_safety(_model):
+                        check_pause()
+                        if comparison_check:
+                            comparison_check()
                         snapshot = resources.read(provider, fresh=True)
                         if guarded_interface:
                             routing.resource = routing.resource or {}
@@ -373,6 +392,11 @@ def create_app(settings=None, provider_factory=OllamaProvider):
                         stream.check()
                         if telemetry.done_reason not in {"stop", "length"}:
                             raise ProviderError("stream_interrupted", "Provider reported no supported finish reason", 502)
+                    if comparison_check:
+                        comparison_check()
+                        routing.resource["hardware_after"] = resources.read(provider, fresh=True)
+                        if routing.resource["hardware_after"]["state"] not in {"normal", "watch"}:
+                            raise ProviderError("gpu_safety_stop", "Admission changed during the comparison", 503)
                     if resource_mode:
                         routing.resource["hardware_after"] = resources.read(provider, fresh=True)
                     if (scope is not None and len(attempts) == 1 and telemetry.responding_model == selected_model
@@ -404,6 +428,103 @@ def create_app(settings=None, provider_factory=OllamaProvider):
         if failure:
             raise failure
         return ChatResponse(**record.model_dump(), response=response)
+
+    def require_local_arena(request):
+        if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            raise ProviderError("arena_host_forbidden", "Use the local workspace to access comparisons", 403)
+        origin = request.headers.get("origin")
+        if origin and origin not in {"http://127.0.0.1:8081", "http://localhost:8081",
+                                     "http://127.0.0.1:8789", "http://localhost:8789"}:
+            raise ProviderError("arena_origin_forbidden", "Use the local workspace to change comparisons", 403)
+
+    @app.post("/api/v1/comparisons", status_code=201)
+    async def create_comparison(request: Request):
+        require_local_arena(request)
+        options = await bounded_body(request, ComparisonInput, settings.request_max_bytes)
+        if (options.max_output_tokens > settings.max_tokens
+                or len(options.prompt.encode("utf-8")) + 128 + options.max_output_tokens > settings.context_size):
+            raise ProviderError("context_budget_exceeded", "Comparison prompt and budget exceed gateway limits", 422)
+        return await run_in_threadpool(arena.create, options, settings.context_size)
+
+    @app.get("/api/v1/comparisons")
+    def list_comparisons(request: Request, limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0)):
+        require_local_arena(request)
+        return arena.list(limit, offset)
+
+    @app.get("/api/v1/comparisons/{identifier}")
+    def get_comparison(identifier: str, request: Request):
+        require_local_arena(request)
+        return arena.get(identifier)
+
+    @app.post("/api/v1/comparisons/{identifier}/start", status_code=202)
+    def start_comparison(identifier: str, request: Request, background: BackgroundTasks):
+        require_local_arena(request)
+        check_pause()
+        with resources.lock:
+            if resources.stopped or resources.monitor_fault:
+                raise ProviderError("gpu_safety_stop", "GPU monitoring stopped inference", 503)
+        if not arena.slot.acquire(blocking=False):
+            raise ProviderError("gateway_busy", "A comparison is already active", 429)
+        try:
+            arena.claim(identifier)
+        except Exception:
+            arena.slot.release()
+            raise
+
+        def cancellation():
+            if arena.cancelled(identifier):
+                raise ProviderError("comparison_cancelled", "Comparison was cancelled", 409)
+
+        def dispatch(model, result, options):
+            context = SimpleNamespace(app=request.app, state=SimpleNamespace(
+                request_id=uuid4().hex, started=perf_counter(), timestamp=timestamp()))
+            result["request_id"] = context.state.request_id
+            try:
+                return run_chat(ChatRequest(model=model, prompt=options["prompt"], fallback=False),
+                                context, provider_options={"temperature": options["temperature"]},
+                                external_budget=options["max_output_tokens"], comparison_id=identifier,
+                                comparison_check=cancellation)
+            except ProviderError as exc:
+                if exc.code in {"ollama_timeout", "ollama_unreachable", "provider_error"}:
+                    with resources.lock:
+                        resources.monitor_fault = True
+                    if exc.code != "ollama_timeout":
+                        raise ProviderError("upstream_unconfirmed", "Upstream termination is unconfirmed", 503) from exc
+                raise
+            finally:
+                trace = database.trace(context.state.request_id)
+                if trace is not None:
+                    record, attempts = trace
+                    result["metrics"] = record.model_dump() | {"attempts": [item.model_dump() for item in attempts]}
+
+        def execute():
+            try:
+                arena.execute(identifier, dispatch)
+            finally:
+                arena.slot.release()
+
+        background.add_task(execute)
+        return arena.get(identifier)
+
+    @app.post("/api/v1/comparisons/{identifier}/cancel")
+    def cancel_comparison(identifier: str, request: Request):
+        require_local_arena(request)
+        return arena.cancel(identifier)
+
+    @app.get("/api/v1/comparisons/{identifier}/export")
+    def comparison_export(identifier: str, request: Request, format: str = Query(pattern="^(json|csv)$")):
+        require_local_arena(request)
+        session = arena.get(identifier)
+        filename = f"routeiq-comparison-{session['id']}.{format}"
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        if format == "csv":
+            return Response(export_csv(session), headers=headers, media_type="text/csv")
+        return JSONResponse(session, headers=headers)
+
+    @app.get("/api/v1/experiments")
+    def experiments(request: Request):
+        require_local_arena(request)
+        return recorded_experiments()
 
     @app.get("/api/v1/metrics/summary")
     def summary():

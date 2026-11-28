@@ -128,3 +128,28 @@ export interface Benchmark {
     live: BenchmarkProbe[]; residency: BenchmarkProbe[];
   } | null;
 }
+export interface ArenaSettings {
+  models: string[]; prompt: string; max_output_tokens: number; temperature: number; reference?: string | null;
+}
+export interface ArenaMetrics {
+  latency_ms?: number | null; load_ms?: number | null; generation_ms?: number | null;
+  input_tokens?: number | null; output_tokens?: number | null; tokens_per_second?: number | null;
+  done_reason?: string | null; cache_status?: string | null;
+  resource?: {hardware?: Hardware; hardware_after?: Hardware} | null;
+  delivery?: {queue_ms?: number; ttft_ms?: number | null} | null;
+}
+export interface ArenaResult {
+  model: string; status: string; response: string | null; metrics: ArenaMetrics | null;
+  reason?: string | null; scoring?: {method: string; matched: boolean | null} | null; timestamp?: string;
+}
+export interface ArenaSession {
+  id: string; created: string; status: string; cancel_requested: boolean;
+  settings: ArenaSettings & {context_size: number; cache: string};
+  provenance: string; results: ArenaResult[];
+}
+export interface ArenaHistory {id: string; created: string; status: string; models: string[]}
+export interface ArenaExperiments {
+  aggregates: Benchmark[];
+  held_out_pairs: {question_id: string; dataset: string; fingerprint: string; results: ArenaResult[]}[];
+  probes: {id: string; name: string; split: string; rows: ArenaResult[]}[];
+}

@@ -68,7 +68,7 @@ export function RequestTable({rows, compact = false, selected}: {rows: RequestRe
     </tr>)}</tbody></table></div>;
 }
 
-function Details({items}: {items: [string, ReactNode][]}) {
+export function Details({items}: {items: [string, ReactNode][]}) {
   return <dl className="details">{items.map(([key, value]) => <div key={key}>
     <dt>{key}</dt><dd>{value == null || value === "" ? unknown : value}</dd>
   </div>)}</dl>;

@@ -1,5 +1,13 @@
 # Project status
 
+## Day 9 Model Arena
+
+The v2 workspace adds Model Arena as its seventh route. The Arena saves comparison sessions and per-model results, shares the gateway admission and telemetry path, and supports cancellation, history, and CSV or JSON export. The Day 9 launcher sets a thermal pause before startup.
+
+Recorded mode shows the 12-question Day 1 pilot, 50-question Day 2 validation, 45-question Day 3 audited validation, and the partial Day 5 held-out evaluation with 21 of 450 scheduled generations and five matched question groups. The saved Day 7 and Day 8 integration probes are independent records. The Day 8 probe has no saved response text.
+
+All 67 backend tests passed with simulated inference where applicable. Three stable deployment smoke tests, TypeScript and the Vite production build passed. Edge verified all seven routes, desktop and mobile Arena rendering, historical data, a saved draft, export downloads, and the disabled live action. The deployed Day 9 database had zero inference request records. Live comparisons remain unverified because of the existing thermal stop. [Arena runbook and data retention](README.md#day-9-model-arena)
+
 ## Day 8 streaming and local SDK integration
 
 V2 adds native Ollama SSE streaming and a bearer-authenticated local chat completion API. The live SDK model list passed through Docker. A single Qwen 1.5B attempt generated 3 of 8 allowed output tokens in the gateway, after the SDK deadline. The gateway latched a thermal stop and further GPU probes were withheld. Simulated tests cover compatible streaming and non-streaming completion, cancellation, partial persistence, and cache behavior. [API guide and verification boundaries](README.md#day-8-streaming-and-local-sdk-integration)

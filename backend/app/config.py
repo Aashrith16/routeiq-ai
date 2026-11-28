@@ -25,6 +25,7 @@ class Settings(BaseModel):
     cache_max_response_bytes: int = Field(default=16384, ge=256, le=65536)
     cache_admin_token: SecretStr | None = None
     gpu_guard: bool = False
+    inference_paused: bool = False
     api_key: SecretStr | None = None
     request_max_bytes: int = Field(default=32768, ge=1024, le=262144)
 

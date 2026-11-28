@@ -285,3 +285,35 @@ The Day 8 development backend uses port 8788 and a separate `data/day8/gateway.s
 ### Day 8 verification boundaries
 
 The official OpenAI Python SDK version used for verification was `3.60.0`. Authenticated model discovery succeeded through the v2 Docker proxy. The one live non-streaming SDK request reached the 35-second client timeout. The gateway later recorded a natural Qwen 1.5B completion with 3 generated tokens under the 8-token limit and 82.58 seconds of gateway time. The SDK did not receive that completion. Active thermal slowdown was observed and all further GPU probes were withheld. Live content streaming and live SDK completion delivery remain unverified. Simulated provider tests cover the streaming protocol and SDK success cases.
+
+
+## Day 9 Model Arena
+
+Open [Model Arena](http://127.0.0.1:8081/arena) to review recorded experiments or save and export a comparison draft. The Day 9 launcher applies an inference pause before the gateway starts. It uses `data/day9/gateway.sqlite3` and port 8789. Hosted health, history, API model discovery when authenticated, and recorded analysis remain available.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File deploy/start-arena-gateway.ps1
+# In a second shell
+docker compose -f compose.v2.yaml up -d --build --wait
+```
+
+The comparison API uses the same local workspace trust boundary as the native Playground, and write requests carrying a browser Origin must come from the permitted local workspace. The OpenAI-compatible API retains its separate bearer authentication. These routes are for local use.
+
+- `POST /api/v1/comparisons` saves a validated draft. Example JSON is below.
+- `POST /api/v1/comparisons/{id}/start` schedules sequential execution. It returns HTTP 503 during the thermal pause.
+- `GET /api/v1/comparisons/{id}` returns status and recorded model rows. `GET /api/v1/comparisons?limit=20&offset=0` lists summaries.
+- `POST /api/v1/comparisons/{id}/cancel` cancels a draft or requests cancellation of an active session.
+- `GET /api/v1/comparisons/{id}/export?format=json` or `format=csv` downloads the saved result. CSV leaves absent measurements empty and escapes spreadsheet formula prefixes.
+- `GET /api/v1/experiments` returns historical aggregates, strictly matched Day 5 generations and independent Day 7 and Day 8 integration probes.
+
+```json
+{
+  "models": ["qwen2.5:1.5b", "qwen2.5:3b"],
+  "prompt": "What is six times seven?",
+  "max_output_tokens": 16,
+  "temperature": 0,
+  "reference": "42"
+}
+```
+
+See the [Arena architecture and data lifecycle](docs/model-arena.md). Day 9 live comparisons were not verified because of the existing thermal stop. Automated execution tests use simulated providers. Only saved historical measurements appear in recorded experiment mode.

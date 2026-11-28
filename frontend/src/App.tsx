@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Activity, ChartNoAxesCombined, Database, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Waypoints } from "lucide-react";
+import { Activity, ChartNoAxesCombined, Database, FlaskConical, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen, Waypoints, Columns3 } from "lucide-react";
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./lib/api";
 import { useResource } from "./lib/resource";
@@ -8,12 +8,14 @@ import { CachePage, HealthPage, TracesPage } from "./pages/Operations";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const Playground = lazy(() => import("./pages/Playground"));
+const ModelArena = lazy(() => import("./pages/ModelArena"));
 const BenchmarkLab = lazy(() => import("./pages/BenchmarkLab"));
 const navigation = [
   {path:"/", label:"Overview", icon:LayoutDashboard},
   {path:"/playground", label:"Playground", icon:FlaskConical},
   {path:"/traces", label:"Routing & traces", icon:Waypoints},
   {path:"/cache", label:"Semantic cache", icon:Database},
+  {path:"/arena", label:"Model Arena", icon:Columns3},
   {path:"/benchmarks", label:"Benchmark lab", icon:ChartNoAxesCombined},
   {path:"/system", label:"System health", icon:Activity},
 ];
@@ -80,6 +82,7 @@ export default function App() {
     <Route path="playground" element={<Playground/>}/>
     <Route path="traces" element={<TracesPage/>}/>
     <Route path="cache" element={<CachePage/>}/>
+    <Route path="arena" element={<ModelArena/>}/>
     <Route path="benchmarks" element={<BenchmarkLab/>}/>
     <Route path="system" element={<HealthPage/>}/>
     <Route path="*" element={<Navigate replace to="/"/>}/>
